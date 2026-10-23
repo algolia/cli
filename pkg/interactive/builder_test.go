@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/algolia/algoliasearch-client-go/v4/algolia/composition"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -141,6 +142,31 @@ func TestBuild_EnumRejectsInvalid(t *testing.T) {
 	assert.Contains(t, err.Error(), "not a valid shade")
 }
 
+// tone mimics a real SDK enum: IsValid plus a generated Values() list.
+type tone string
+
+func (t tone) IsValid() bool  { return t == "warm" || t == "cool" }
+func (t tone) Values() []tone { return []tone{"warm", "cool"} }
+
+type toneHolder struct {
+	Tone tone  `json:"tone"`
+	Opt  *tone `json:"opt,omitempty"`
+}
+
+func TestBuild_EnumSelect(t *testing.T) {
+	// Setup
+	b := &Builder{Prompter: &ScriptedPrompter{Selects: map[string]string{"tone": "cool", "toneHolder.opt": enumSkip}}}
+	var v toneHolder
+
+	// Action
+	err := b.Build(&v)
+
+	// Assert
+	require.NoError(t, err)
+	assert.Equal(t, tone("cool"), v.Tone)
+	assert.Nil(t, v.Opt)
+}
+
 type address struct {
 	City string `json:"city"`
 }
@@ -258,10 +284,17 @@ func TestBuild_ParamBag(t *testing.T) {
 
 type errPrompter struct{ err error }
 
-func (e errPrompter) Input(string, func(string) error) (string, error) { return "", e.err }
-func (e errPrompter) Confirm(string) (bool, error)                     { return false, e.err }
-func (e errPrompter) Select(string, []string) (string, error)          { return "", e.err }
-func (e errPrompter) MultiSelect(string, []string) ([]int, error)      { return nil, e.err }
+func (e errPrompter) Input(string, func(string) error, ...PromptOption) (string, error) {
+	return "", e.err
+}
+func (e errPrompter) Confirm(string, ...PromptOption) (bool, error) { return false, e.err }
+func (e errPrompter) Select(string, []string, ...PromptOption) (string, error) {
+	return "", e.err
+}
+
+func (e errPrompter) MultiSelect(string, []string, ...PromptOption) ([]int, error) {
+	return nil, e.err
+}
 
 func TestBuild_PrompterErrorPropagates(t *testing.T) {
 	sentinel := errors.New("prompt failed")
@@ -332,4 +365,113 @@ func TestBuild_MapDuplicateKeyDeclineKeepsFirst(t *testing.T) {
 	var v stringMapHolder
 	require.NoError(t, b.Build(&v))
 	assert.Equal(t, map[string]string{"k1": "v1"}, v.Labels)
+}
+
+type describedUnion struct {
+	AsString *string
+	AsNumber *int32
+}
+
+func (describedUnion) VariantDescription(variant string) string {
+	if variant == "string" {
+		return "free text"
+	}
+	return ""
+}
+
+func TestBuild_SDKMetadataAndSuggest(t *testing.T) {
+	p := &ScriptedPrompter{
+		Inputs:   map[string]string{"Composition.name": "demo"},
+		Recorded: map[string]PromptConfig{},
+	}
+	b := &Builder{
+		Prompter: p,
+		Suggest:  func(_, _ string, _ map[string]string) []string { return []string{"idx_alpha"} },
+	}
+	require.NoError(t, b.Build(&composition.Composition{ObjectID: "my-comp"}))
+
+	cfg, ok := p.Recorded["Composition.name"]
+	require.True(t, ok)
+	assert.NotEmpty(t, cfg.Help)
+	assert.NotEmpty(t, cfg.Default)
+	require.NotNil(t, cfg.Suggest)
+	assert.Equal(t, []string{"idx_alpha", cfg.Default}, cfg.Suggest(""))
+}
+
+func TestBuild_VariantDescriptionMapsBackToVariant(t *testing.T) {
+	var v describedUnion
+	b := &Builder{Prompter: &ScriptedPrompter{
+		Selects: map[string]string{"variant": "string: free text"},
+		Inputs:  map[string]string{"describedUnion.": "hello"},
+	}}
+	require.NoError(t, b.Build(&v))
+	require.NotNil(t, v.AsString)
+	assert.Equal(t, "hello", *v.AsString)
+}
+
+type metaSample struct {
+	Tone  tone              `json:"tone"`
+	Note  *string           `json:"note,omitempty"`
+	Pick  *describedUnion   `json:"pick,omitempty"`
+	Tags  []string          `json:"tags,omitempty"`
+	Sorts map[string]string `json:"sorts,omitempty"`
+	Good  any               `json:"good,omitempty"`
+	Bad   any               `json:"bad,omitempty"`
+}
+
+func (metaSample) FieldDescription(f string) string { return "desc " + f }
+func (metaSample) FieldExample(f string) string {
+	return map[string]string{"tone": "cool", "note": "sample note", "good": `"ok"`, "bad": "not json"}[f]
+}
+
+func TestBuild_MetadataByPromptKind(t *testing.T) {
+	p := &ScriptedPrompter{
+		Inputs: map[string]string{
+			"metaSample.pick.string":            "x",
+			"how many metaSample.tags":          "1",
+			"metaSample.tags[0]":                "t1",
+			"how many metaSample.sorts entries": "1",
+			"metaSample.sorts key[0]":           "asc",
+			`metaSample.sorts["asc"]`:           "idx_asc",
+		},
+		Confirms: map[string]bool{"Set metaSample.pick?": true},
+		Recorded: map[string]PromptConfig{},
+	}
+	b := &Builder{
+		Prompter: p,
+		Suggest: func(_, jsonName string, _ map[string]string) []string {
+			if jsonName == "tags" || jsonName == "sorts" || jsonName == "pick" {
+				return []string{jsonName + "_opt"}
+			}
+			return nil
+		},
+	}
+	var sample metaSample
+	require.NoError(t, b.Build(&sample))
+
+	assert.Nil(t, sample.Note, "optional string with example must stay nil on empty Enter")
+	assert.Equal(t, "desc note", p.Recorded["metaSample.note"].Help)
+	assert.Equal(t, "", p.Recorded["metaSample.note"].Default)
+	require.NotNil(t, p.Recorded["metaSample.note"].Suggest)
+	assert.Equal(t, []string{"sample note"}, p.Recorded["metaSample.note"].Suggest(""))
+	assert.Equal(t, PromptConfig{Help: "desc tone", Default: "cool"}, p.Recorded["metaSample.tone"])
+	assert.Equal(t, PromptConfig{Help: "desc pick"}, p.Recorded["Set metaSample.pick?"])
+	assert.Equal(t, "", p.Recorded["metaSample.pick (variant)"].Help)
+	assert.Equal(t, "", p.Recorded["metaSample.tags[0]"].Help)
+	require.NotNil(t, p.Recorded["metaSample.tags[0]"].Suggest)
+	assert.Equal(t, []string{"tags_opt"}, p.Recorded["metaSample.tags[0]"].Suggest("ta"))
+	assert.Empty(t, p.Recorded["metaSample.tags[0]"].Suggest("zzz"))
+	require.NotNil(t, p.Recorded["metaSample.pick.string"].Suggest)
+	assert.Equal(t, []string{"pick_opt"}, p.Recorded["metaSample.pick.string"].Suggest(""))
+	assert.Equal(t, "", p.Recorded[`metaSample.sorts["asc"]`].Help)
+	require.NotNil(t, p.Recorded[`metaSample.sorts["asc"]`].Suggest)
+	assert.Equal(t, []string{"sorts_opt"}, p.Recorded[`metaSample.sorts["asc"]`].Suggest(""))
+	assert.Nil(t, sample.Good, "raw JSON field must stay nil on empty Enter")
+	assert.Equal(t, "desc good", p.Recorded["metaSample.good (raw JSON, empty to skip)"].Help)
+	assert.Equal(t, "", p.Recorded["metaSample.good (raw JSON, empty to skip)"].Default)
+	require.NotNil(t, p.Recorded["metaSample.good (raw JSON, empty to skip)"].Suggest)
+	assert.Equal(t, []string{`"ok"`}, p.Recorded["metaSample.good (raw JSON, empty to skip)"].Suggest("ok"))
+	assert.Equal(t, "desc bad", p.Recorded["metaSample.bad (raw JSON, empty to skip)"].Help)
+	assert.Equal(t, "", p.Recorded["metaSample.bad (raw JSON, empty to skip)"].Default)
+	assert.Nil(t, p.Recorded["metaSample.bad (raw JSON, empty to skip)"].Suggest)
 }

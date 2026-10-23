@@ -18,11 +18,19 @@ type ScriptedPrompter struct {
 	Confirms     map[string]bool
 	Selects      map[string]string
 	MultiSelects map[string][]int
+	Recorded     map[string]PromptConfig
 }
 
 var _ Prompter = (*ScriptedPrompter)(nil)
 
-func (p *ScriptedPrompter) Input(label string, validate func(string) error) (string, error) {
+func (p *ScriptedPrompter) record(label string, opts []PromptOption) {
+	if p.Recorded != nil {
+		p.Recorded[label] = ApplyPromptOptions(opts)
+	}
+}
+
+func (p *ScriptedPrompter) Input(label string, validate func(string) error, opts ...PromptOption) (string, error) {
+	p.record(label, opts)
 	v, _ := lookup(p.Inputs, label)
 	// Run the validator on the scripted answer so invalid scripted data surfaces
 	// deterministically (no infinite re-prompt loop). In production survey would
@@ -35,14 +43,16 @@ func (p *ScriptedPrompter) Input(label string, validate func(string) error) (str
 	return v, nil
 }
 
-func (p *ScriptedPrompter) Confirm(label string) (bool, error) {
+func (p *ScriptedPrompter) Confirm(label string, opts ...PromptOption) (bool, error) {
+	p.record(label, opts)
 	if v, ok := lookup(p.Confirms, label); ok {
 		return v, nil
 	}
 	return false, nil
 }
 
-func (p *ScriptedPrompter) Select(label string, options []string) (string, error) {
+func (p *ScriptedPrompter) Select(label string, options []string, opts ...PromptOption) (string, error) {
+	p.record(label, opts)
 	if v, ok := lookup(p.Selects, label); ok {
 		return v, nil
 	}
@@ -52,7 +62,8 @@ func (p *ScriptedPrompter) Select(label string, options []string) (string, error
 	return "", nil
 }
 
-func (p *ScriptedPrompter) MultiSelect(label string, options []string) ([]int, error) {
+func (p *ScriptedPrompter) MultiSelect(label string, options []string, opts ...PromptOption) ([]int, error) {
+	p.record(label, opts)
 	if v, ok := lookup(p.MultiSelects, label); ok {
 		return v, nil
 	}
