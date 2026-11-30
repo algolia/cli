@@ -103,3 +103,64 @@ func TestListConversations_MissingArg(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "agentstudio conversations list requires a <agent-id> argument")
 }
+
+func TestListConversations_ImpactAnalytics(t *testing.T) {
+	const response = `{
+  "data": [{
+    "id": "33333333-3333-4333-8333-333333333333",
+    "agentId": "11111111-1111-4111-8111-111111111111",
+    "createdAt": "2026-01-01T00:00:00Z",
+    "updatedAt": "2026-01-01T00:00:00Z",
+    "impactAnalytics": {"hasView": true, "hasClick": false, "hasConversion": false, "hasAlgoliaSearch": true}
+  }],
+  "pagination": {"page": 1, "limit": 10, "totalCount": 1, "totalPages": 1},
+  "analyticsDegraded": false
+}`
+	tests := []struct {
+		name     string
+		flags    string
+		want     string
+		present  bool
+		degraded bool
+	}{
+		{name: "omitted"},
+		{name: "enabled with filters", flags: " --include-impact-analytics --page 2 --limit 20 --start-date 2026-01-01 --include-feedback", want: "true", present: true},
+		{name: "explicit false", flags: " --include-impact-analytics=false", want: "false", present: true},
+		{name: "degraded analytics", flags: " --include-impact-analytics", want: "true", present: true, degraded: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			body := response
+			if tt.degraded {
+				body = strings.Replace(body, `{"hasView": true, "hasClick": false, "hasConversion": false, "hasAlgoliaSearch": true}`, `null`, 1)
+				body = strings.Replace(body, `"analyticsDegraded": false`, `"analyticsDegraded": true`, 1)
+			}
+			r := &httpmock.Registry{}
+			r.Register(httpmock.REST("GET", listPath), httpmock.StringResponse(body))
+			f, out := test.NewFactory(false, r, nil, "")
+			_, err := test.Execute(list.NewListCmd(f), agentID+tt.flags, out)
+			require.NoError(t, err)
+			r.Verify(t)
+			require.Len(t, r.Requests, 1)
+			q := r.Requests[0].URL.Query()
+			values, present := q["includeImpactAnalytics"]
+			assert.Equal(t, tt.present, present)
+			if tt.present {
+				assert.Equal(t, []string{tt.want}, values)
+			}
+			if tt.name == "enabled with filters" {
+				assert.Equal(t, "2", q.Get("page"))
+				assert.Equal(t, "20", q.Get("limit"))
+				assert.Equal(t, "2026-01-01", q.Get("startDate"))
+				assert.Equal(t, "true", q.Get("includeFeedback"))
+			}
+			wantBody := body
+			if tt.degraded {
+				// The current SDK drops null impactAnalytics while preserving analyticsDegraded.
+				wantBody = strings.Replace(wantBody, `,
+    "impactAnalytics": null`, "", 1)
+			}
+			assert.JSONEq(t, wantBody, strings.TrimSpace(out.String()))
+		})
+	}
+}
