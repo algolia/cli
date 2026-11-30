@@ -85,7 +85,7 @@ func buildPatch(opts *UpdateOptions) (*agentStudio.ProviderAuthenticationPatch, 
 	if err != nil {
 		return nil, err
 	}
-	if raw == "" {
+	if opts.JSON == "" && opts.File == "" {
 		return agentStudio.NewEmptyProviderAuthenticationPatch().SetName(opts.Name), nil
 	}
 
