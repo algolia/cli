@@ -1,6 +1,8 @@
 package factory
 
 import (
+	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -38,6 +40,36 @@ func TestAgentStudioRouting(t *testing.T) {
 			assert.Equal(t, tc.want, capture.url)
 		})
 	}
+}
+
+func TestAgentStudioRoutingPreservesEncodedPath(t *testing.T) {
+	target, err := cmdutil.ParseAgentStudioURL("https://review.example/prefix")
+	require.NoError(t, err)
+	capture := &captureRequester{}
+	req, err := http.NewRequest(http.MethodGet, "https://example.test/agent-studio/1/agents/a%2Fb", nil)
+	require.NoError(t, err)
+	_, err = agentStudioRequester{target: target, next: capture}.Request(req, 0, 0)
+	require.NoError(t, err)
+	assert.Equal(t, "https://review.example/prefix/1/agents/a%2Fb", capture.url)
+}
+
+type failingRequester struct{ err error }
+
+func (f failingRequester) Request(*http.Request, time.Duration, time.Duration) (*http.Response, error) {
+	return nil, f.err
+}
+
+func TestAgentStudioRequesterKeepsErrorChainAndRedacts(t *testing.T) {
+	target, err := cmdutil.ParseAgentStudioURL("https://review.example")
+	require.NoError(t, err)
+	req, err := http.NewRequest(http.MethodGet, "https://example.test/agent-studio/1/agents", nil)
+	require.NoError(t, err)
+	_, err = agentStudioRequester{target: target, apiKey: "secret-key", next: failingRequester{
+		err: fmt.Errorf("dial secret-key: %w", context.DeadlineExceeded),
+	}}.Request(req, 0, 0)
+	require.Error(t, err)
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.NotContains(t, err.Error(), "secret-key")
 }
 
 func TestAgentStudioRoutingRejectsInvalidURL(t *testing.T) {
