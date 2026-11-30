@@ -3,6 +3,7 @@ package create
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 
 	"github.com/MakeNowJust/heredoc"
 	agentStudio "github.com/algolia/algoliasearch-client-go/v4/algolia/agent-studio"
@@ -21,6 +22,7 @@ type CreateOptions struct {
 	PrintFlags        *cmdutil.PrintFlags
 
 	JSON         string
+	JSONFile     string
 	Name         string
 	Instructions string
 }
@@ -47,10 +49,26 @@ func NewCreateCmd(f *cmdutil.Factory) *cobra.Command {
 			# Create from a JSON object
 			$ algolia agentstudio agents create --json '{"name":"support-bot","instructions":"You are a helpful assistant."}'
 
+			# Create from a file, or use --json-file - to read standard input
+			$ algolia agentstudio agents create --json-file agent.json
+
 			# Create with a provider and model so the agent can be published
 			$ algolia agentstudio agents create --json '{"name":"support-bot","instructions":"You are a helpful assistant.","providerId":"22222222-2222-4222-8222-222222222222","model":"gpt-4o"}'
 		`),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if cmd.Flags().Changed("json-file") {
+				if cmd.Flags().Changed("json") || cmd.Flags().Changed("name") || cmd.Flags().Changed("instructions") {
+					return cmdutil.FlagErrorf("--json-file cannot be combined with --json, --name or --instructions")
+				}
+				data, err := cmdutil.ReadFile(opts.JSONFile, opts.IO.In)
+				if err != nil {
+					return fmt.Errorf("reading agent JSON file: %w", err)
+				}
+				if len(data) == 0 {
+					return fmt.Errorf("parsing agent JSON: %w", io.EOF)
+				}
+				opts.JSON = string(data)
+			}
 			if opts.JSON != "" {
 				if opts.Name != "" || opts.Instructions != "" {
 					return cmdutil.FlagErrorf("--json cannot be combined with --name or --instructions")
@@ -64,6 +82,7 @@ func NewCreateCmd(f *cmdutil.Factory) *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&opts.JSON, "json", "", "Agent JSON object (include providerId and model to publish later)")
+	cmd.Flags().StringVar(&opts.JSONFile, "json-file", "", "Read agent JSON from a file (or - for standard input)")
 	cmd.Flags().StringVar(&opts.Name, "name", "", "Agent name")
 	cmd.Flags().StringVar(&opts.Instructions, "instructions", "", "Agent prompt")
 
