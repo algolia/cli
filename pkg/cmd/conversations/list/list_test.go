@@ -164,3 +164,20 @@ func TestListConversations_ImpactAnalytics(t *testing.T) {
 		})
 	}
 }
+
+func TestListConversations_ImpactAnalyticsAPIError(t *testing.T) {
+	r := &httpmock.Registry{}
+	r.Register(httpmock.REST("GET", listPath), httpmock.ErrorResponseWithBody(map[string]string{
+		"message": "Impact analytics unavailable",
+	}))
+	f, out := test.NewFactory(false, r, nil, "")
+
+	_, err := test.Execute(list.NewListCmd(f), agentID+" --include-impact-analytics", out)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "Impact analytics unavailable")
+	assert.Empty(t, strings.TrimSpace(out.String()))
+	r.Verify(t)
+	require.Len(t, r.Requests, 1)
+	assert.Equal(t, "true", r.Requests[0].URL.Query().Get("includeImpactAnalytics"))
+}
