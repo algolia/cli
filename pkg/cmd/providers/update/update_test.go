@@ -143,3 +143,26 @@ func TestUpdateProvider_InvalidJSON(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "parsing provider JSON")
 }
+
+func TestUpdateProvider_EmptyFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "empty.json")
+	require.NoError(t, os.WriteFile(path, []byte("  \n"), 0o600))
+
+	r := &httpmock.Registry{}
+	f, out := test.NewFactory(false, r, nil, "")
+	cmd := update.NewUpdateCmd(f)
+	_, err := test.Execute(cmd, providerID+" --file "+path, out)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "parsing provider JSON")
+	r.Verify(t)
+}
+
+func TestUpdateProvider_EmptyStdin(t *testing.T) {
+	r := &httpmock.Registry{}
+	f, out := test.NewFactory(false, r, nil, "")
+	cmd := update.NewUpdateCmd(f)
+	_, err := test.Execute(cmd, providerID+" --file -", out)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "parsing provider JSON")
+	r.Verify(t)
+}

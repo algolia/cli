@@ -206,3 +206,26 @@ func TestCreateAgent_JSONMissingRequiredFields(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "requires `name` and `instructions`")
 }
+
+func TestCreateAgent_EmptyFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "empty.json")
+	require.NoError(t, os.WriteFile(path, []byte("  \n"), 0o600))
+
+	r := &httpmock.Registry{}
+	f, out := test.NewFactory(false, r, nil, "")
+	cmd := create.NewCreateCmd(f)
+	_, err := test.Execute(cmd, "--file "+path, out)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "parsing agent JSON")
+	r.Verify(t)
+}
+
+func TestCreateAgent_EmptyStdin(t *testing.T) {
+	r := &httpmock.Registry{}
+	f, out := test.NewFactory(false, r, nil, "")
+	cmd := create.NewCreateCmd(f)
+	_, err := test.Execute(cmd, "--file -", out)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "parsing agent JSON")
+	r.Verify(t)
+}

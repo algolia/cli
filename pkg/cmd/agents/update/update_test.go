@@ -150,3 +150,26 @@ func TestUpdateAgent_InvalidJSON(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "parsing agent JSON")
 }
+
+func TestUpdateAgent_EmptyFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "empty.json")
+	require.NoError(t, os.WriteFile(path, []byte("  \n"), 0o600))
+
+	r := &httpmock.Registry{}
+	f, out := test.NewFactory(false, r, nil, "")
+	cmd := update.NewUpdateCmd(f)
+	_, err := test.Execute(cmd, "agt_1 --file "+path, out)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "parsing agent JSON")
+	r.Verify(t)
+}
+
+func TestUpdateAgent_EmptyStdin(t *testing.T) {
+	r := &httpmock.Registry{}
+	f, out := test.NewFactory(false, r, nil, "")
+	cmd := update.NewUpdateCmd(f)
+	_, err := test.Execute(cmd, "agt_1 --file -", out)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "parsing agent JSON")
+	r.Verify(t)
+}

@@ -90,7 +90,7 @@ func buildAgent(opts *CreateOptions) (*agentStudio.AgentConfigCreate, error) {
 	if err != nil {
 		return nil, err
 	}
-	if raw == "" {
+	if opts.JSON == "" && opts.File == "" {
 		return agentStudio.NewEmptyAgentConfigCreate().
 			SetName(opts.Name).
 			SetInstructions(opts.Instructions), nil

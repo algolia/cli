@@ -91,7 +91,7 @@ func buildPatch(opts *UpdateOptions) (*agentStudio.AgentConfigUpdate, error) {
 	if err != nil {
 		return nil, err
 	}
-	if raw == "" {
+	if opts.JSON == "" && opts.File == "" {
 		body := agentStudio.NewEmptyAgentConfigUpdate()
 		if opts.Name != "" {
 			body.SetName(opts.Name)
