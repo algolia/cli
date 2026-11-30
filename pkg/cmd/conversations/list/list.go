@@ -1,8 +1,6 @@
 package list
 
 import (
-	"fmt"
-
 	"github.com/MakeNowJust/heredoc"
 	agentStudio "github.com/algolia/algoliasearch-client-go/v4/algolia/agent-studio"
 	"github.com/spf13/cobra"
@@ -80,13 +78,13 @@ func NewListCmd(f *cmdutil.Factory) *cobra.Command {
 			opts.SetConverted = cmd.Flags().Changed("converted")
 			opts.SetHasAlgoliaSearch = cmd.Flags().Changed("has-algolia-search")
 			if opts.SetFeedbackVote && (opts.FeedbackVote < 0 || opts.FeedbackVote > 1) {
-				return fmt.Errorf("--feedback-vote must be 0 or 1")
+				return cmdutil.FlagErrorf("--feedback-vote must be 0 or 1")
 			}
 			if opts.SetFeedbackVote && !opts.IncludeFeedback {
-				return fmt.Errorf("--feedback-vote requires --include-feedback")
+				return cmdutil.FlagErrorf("--feedback-vote requires --include-feedback")
 			}
 			if (opts.SetClicked || opts.SetConverted || opts.SetHasAlgoliaSearch) && !opts.IncludeImpactAnalytics {
-				return fmt.Errorf("impact filters require --include-impact-analytics")
+				return cmdutil.FlagErrorf("impact filters require --include-impact-analytics")
 			}
 			return runListCmd(opts)
 		},
