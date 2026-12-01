@@ -1,8 +1,15 @@
 package get
 
 import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+
 	"github.com/MakeNowJust/heredoc"
 	agentStudio "github.com/algolia/algoliasearch-client-go/v4/algolia/agent-studio"
+	"github.com/algolia/algoliasearch-client-go/v4/algolia/errs"
 	"github.com/spf13/cobra"
 
 	"github.com/algolia/cli/pkg/cmdutil"
@@ -63,13 +70,107 @@ func runGetCmd(opts *GetOptions) error {
 
 	opts.IO.StartProgressIndicatorWithLabel("Fetching agent")
 
-	res, err := client.GetAgent(client.NewApiGetAgentRequest(opts.AgentID))
+	res, body, err := client.GetAgentWithHTTPInfo(client.NewApiGetAgentRequest(opts.AgentID))
+	opts.IO.StopProgressIndicator()
 	if err != nil {
-		opts.IO.StopProgressIndicator()
 		return err
 	}
+	if res == nil {
+		return fmt.Errorf("res is nil")
+	}
+	if res.Body != nil {
+		defer res.Body.Close()
+	}
+	if res.StatusCode >= 300 {
+		return agentAPIError(res, body)
+	}
+	if len(body) == 0 || bytes.Equal(bytes.TrimSpace(body), []byte("null")) {
+		return p.Print(opts.IO, nil)
+	}
 
-	opts.IO.StopProgressIndicator()
+	var typed agentStudio.AgentWithVersionResponse
+	if err := json.Unmarshal(body, &typed); err != nil {
+		return errs.NewDeserializationError(fmt.Errorf("failed to unmarshal response body: %w", err), res.Header.Get("Correlation-ID"))
+	}
+	encoded, err := json.Marshal(typed)
+	if err != nil {
+		return err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &fields); err != nil {
+		return err
+	}
+	var source map[string]json.RawMessage
+	if err := json.Unmarshal(body, &source); err != nil {
+		return err
+	}
+	if tools, ok := source["tools"]; ok {
+		fields["tools"] = tools
+	}
+	encoded, err = json.Marshal(fields)
+	if err != nil {
+		return err
+	}
+	var outputTools any
+	if rawTools, ok := source["tools"]; ok {
+		decoder := json.NewDecoder(bytes.NewReader(rawTools))
+		decoder.UseNumber()
+		if err := decoder.Decode(&outputTools); err != nil {
+			return err
+		}
+	}
+	output := printableAgent{
+		Id: typed.Id, Name: typed.Name, Description: typed.Description, Status: typed.Status,
+		ProviderId: typed.ProviderId, Model: typed.Model, Instructions: typed.Instructions,
+		SystemPrompt: typed.SystemPrompt, Config: typed.Config, Tools: outputTools,
+		TemplateType: typed.TemplateType, CreatedAt: typed.CreatedAt, UpdatedAt: typed.UpdatedAt,
+		LastUsedAt: typed.LastUsedAt, json: encoded,
+	}
+	return p.Print(opts.IO, output)
+}
 
-	return p.Print(opts.IO, res)
+// Keep SDK field names and JSON tags available to JSONPath while rendering the
+// original tools payload in JSON and JSONPath output.
+type printableAgent struct {
+	Id           any `json:"id"`
+	Name         any `json:"name"`
+	Description  any `json:"description"`
+	Status       any `json:"status"`
+	ProviderId   any `json:"providerId"`
+	Model        any `json:"model"`
+	Instructions any `json:"instructions"`
+	SystemPrompt any `json:"systemPrompt"`
+	Config       any `json:"config"`
+	Tools        any `json:"tools"`
+	TemplateType any `json:"templateType"`
+	CreatedAt    any `json:"createdAt"`
+	UpdatedAt    any `json:"updatedAt"`
+	LastUsedAt   any `json:"lastUsedAt"`
+	json         []byte
+}
+
+func (a printableAgent) MarshalJSON() ([]byte, error) { return a.json, nil }
+
+// JSONPath errors format their input with %#v; avoid exposing agent data there.
+func (a printableAgent) GoString() string { return "AgentWithVersionResponse{[REDACTED]}" }
+
+// Match the SDK's error decoding for the raw response path.
+func agentAPIError(res *http.Response, body []byte) error {
+	apiErr := &agentStudio.APIError{Message: string(body), Status: res.StatusCode, CorrelationID: res.Header.Get("Correlation-ID")}
+	if strings.Contains(res.Header.Get("Content-Type"), "application/json") {
+		var base agentStudio.ErrorBase
+		if len(body) > 0 {
+			if err := json.Unmarshal(body, &base); err != nil {
+				apiErr.Message = fmt.Sprintf("failed to unmarshal response body: %v", err)
+				return apiErr
+			}
+		}
+		if base.Message != nil {
+			apiErr.Message = *base.Message
+		}
+		apiErr.AdditionalProperties = base.AdditionalProperties
+	} else if strings.Contains(res.Header.Get("Content-Type"), "text/html") {
+		apiErr.Message = http.StatusText(res.StatusCode)
+	}
+	return apiErr
 }
