@@ -14,9 +14,11 @@ import (
 	"github.com/algolia/cli/test"
 )
 
-const agentID = "11111111-1111-4111-8111-111111111111"
-const path = "agent-studio/1/agents/" + agentID + "/allowed-domains"
-const body = `{"domains":[{"id":"22222222-2222-4222-8222-222222222222","appId":"TESTAPP","agentId":"11111111-1111-4111-8111-111111111111","domain":"https://example.com","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"}]}`
+const (
+	agentID = "11111111-1111-4111-8111-111111111111"
+	path    = "agent-studio/1/agents/" + agentID + "/allowed-domains"
+	body    = `{"domains":[{"id":"22222222-2222-4222-8222-222222222222","appId":"TESTAPP","agentId":"11111111-1111-4111-8111-111111111111","domain":"https://example.com","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"}]}`
+)
 
 func TestListAllowedDomains(t *testing.T) {
 	for _, response := range []string{body, `{"domains":[]}`} {
