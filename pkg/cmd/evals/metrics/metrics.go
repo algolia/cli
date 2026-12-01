@@ -8,7 +8,7 @@ import (
 
 // NewMetricsCmd returns the experimental evaluation metrics command group.
 func NewMetricsCmd(f *cmdutil.Factory) *cobra.Command {
-	cmd := &cobra.Command{Use: "metrics", Short: "Manage evaluation metrics (experimental)"}
+	cmd := &cobra.Command{Use: "metrics", Short: "Read evaluation metrics (experimental)"}
 	cmd.AddCommand(list.NewListCmd(f))
 	return cmd
 }
