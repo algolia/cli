@@ -26,6 +26,7 @@ type UpdateOptions struct {
 	File         string
 	Name         string
 	Instructions string
+	RawTools     json.RawMessage
 }
 
 // NewUpdateCmd returns the `agents update` command.
@@ -87,6 +88,7 @@ func NewUpdateCmd(f *cmdutil.Factory) *cobra.Command {
 }
 
 func buildPatch(opts *UpdateOptions) (*agentStudio.AgentConfigUpdate, error) {
+	opts.RawTools = nil
 	raw, err := cmdutil.JSONPayload(opts.JSON, opts.File, opts.IO.In)
 	if err != nil {
 		return nil, err
@@ -106,6 +108,11 @@ func buildPatch(opts *UpdateOptions) (*agentStudio.AgentConfigUpdate, error) {
 	if err := json.Unmarshal([]byte(raw), &body); err != nil {
 		return nil, fmt.Errorf("parsing agent JSON: %w", err)
 	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &fields); err != nil {
+		return nil, fmt.Errorf("parsing agent JSON: %w", err)
+	}
+	opts.RawTools = fields["tools"]
 
 	return &body, nil
 }
@@ -128,7 +135,12 @@ func runUpdateCmd(opts *UpdateOptions) error {
 
 	opts.IO.StartProgressIndicatorWithLabel("Updating agent")
 
-	res, err := client.UpdateAgent(client.NewApiUpdateAgentRequest(opts.AgentID, body))
+	var requestOptions []agentStudio.RequestOption
+	if opts.RawTools != nil {
+		// Preserve tool variants and fields not yet modeled by the pinned SDK.
+		requestOptions = append(requestOptions, agentStudio.WithBodyParam("tools", opts.RawTools))
+	}
+	res, err := client.UpdateAgent(client.NewApiUpdateAgentRequest(opts.AgentID, body), requestOptions...)
 	if err != nil {
 		opts.IO.StopProgressIndicator()
 		return err

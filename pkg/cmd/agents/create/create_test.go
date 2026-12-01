@@ -229,3 +229,76 @@ func TestCreateAgent_EmptyStdin(t *testing.T) {
 	assert.Contains(t, err.Error(), "parsing agent JSON")
 	r.Verify(t)
 }
+
+func TestCreateAgent_PreservesPublicCompareToolFromFile(t *testing.T) {
+	payload := `{"name":"bot","instructions":"help","tools":[{"type":"algolia_compare_products","name":"algolia_compare_products","description":"Compare products carefully"}]}`
+	path := filepath.Join(t.TempDir(), "agent.json")
+	require.NoError(t, os.WriteFile(path, []byte(payload), 0o600))
+	r := &httpmock.Registry{}
+	var body []byte
+	r.Register(httpmock.REST("POST", "agent-studio/1/agents"), func(req *http.Request) (*http.Response, error) {
+		body, _ = io.ReadAll(req.Body)
+		return httpmock.StringResponse(createdAgentBody)(req)
+	})
+	f, out := test.NewFactory(false, r, nil, "")
+	_, err := test.Execute(create.NewCreateCmd(f), "--file "+path, out)
+	require.NoError(t, err)
+	assert.JSONEq(t, payload, string(body))
+	r.Verify(t)
+}
+
+func TestCreateAgent_ToolsPresenceAndOtherFields(t *testing.T) {
+	for _, tt := range []struct{ name, payload string }{
+		{"omitted", `{"name":"bot","instructions":"help","description":"other","config":{"temperature":0.7}}`},
+		{"empty", `{"name":"bot","instructions":"help","tools":[],"config":{"temperature":0.7}}`},
+		{"null", `{"name":"bot","instructions":"help","tools":null,"config":{"temperature":0.7}}`},
+		{"mixed", `{"name":"bot","instructions":"help","systemPrompt":"rules","tools":[{"type":"algolia_compare_products","name":"algolia_compare_products","description":"compare"},{"type":"client_side","name":"show","description":"display","inputSchema":{"type":"object","properties":{},"required":[]},"isTerminal":true}],"config":{"max_tokens":100}}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := &httpmock.Registry{}
+			var body []byte
+			r.Register(httpmock.REST("POST", "agent-studio/1/agents"), func(req *http.Request) (*http.Response, error) {
+				body, _ = io.ReadAll(req.Body)
+				return httpmock.StringResponse(createdAgentBody)(req)
+			})
+			f, out := test.NewFactory(false, r, nil, tt.payload)
+			_, err := test.Execute(create.NewCreateCmd(f), "--file -", out)
+			require.NoError(t, err)
+			assert.JSONEq(t, tt.payload, string(body))
+			r.Verify(t)
+		})
+	}
+}
+
+func TestCreateAgent_RejectsInvalidToolsBeforeRequest(t *testing.T) {
+	r := &httpmock.Registry{}
+	f, out := test.NewFactory(false, r, nil, `{"name":"bot","instructions":"help","tools":"invalid"}`)
+	_, err := test.Execute(create.NewCreateCmd(f), "--file -", out)
+	require.Error(t, err)
+	assert.Empty(t, r.Requests)
+}
+
+func TestCreateAgent_InvalidToolsDoesNotExposePayload(t *testing.T) {
+	r := &httpmock.Registry{}
+	f, out := test.NewFactory(false, r, nil, `{"name":"bot","instructions":"help","tools":"sensitive-tool-secret"}`)
+	_, err := test.Execute(create.NewCreateCmd(f), "--file -", out)
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "sensitive-tool-secret")
+	assert.NotContains(t, out.Stderr(), "sensitive-tool-secret")
+	assert.Empty(t, r.Requests)
+}
+
+func TestCreateAgent_PreservesToolsFromJSONFlag(t *testing.T) {
+	const payload = `{"name":"bot","instructions":"help","tools":[{"type":"algolia_compare_products","name":"algolia_compare_products","description":"compare"}]}`
+	r := &httpmock.Registry{}
+	var body []byte
+	r.Register(httpmock.REST("POST", "agent-studio/1/agents"), func(req *http.Request) (*http.Response, error) {
+		body, _ = io.ReadAll(req.Body)
+		return httpmock.StringResponse(createdAgentBody)(req)
+	})
+	f, out := test.NewFactory(false, r, nil, "")
+	_, err := test.Execute(create.NewCreateCmd(f), "--json '"+payload+"'", out)
+	require.NoError(t, err)
+	assert.JSONEq(t, payload, string(body))
+	r.Verify(t)
+}
