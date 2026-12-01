@@ -1,6 +1,9 @@
 package evalsapi_test
 
 import (
+	"io"
+	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/algolia/cli/pkg/cmd/evals/internal/evalsapi"
@@ -9,6 +12,23 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestGetUsesStringDetailFromErrorBody(t *testing.T) {
+	r := &httpmock.Registry{}
+	r.Register(httpmock.REST("GET", "agent-studio/1/evals/datasets"), func(req *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: 422,
+			Request:    req,
+			Header:     http.Header{"Content-Type": []string{"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(`{"detail":"not authorized for evaluations"}`)),
+		}, nil
+	})
+	f, _ := test.NewFactory(false, r, nil, "")
+	f.AgentStudioBaseURL = "http://localhost:8000"
+	_, err := evalsapi.Get(f, "1/evals/datasets", nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not authorized for evaluations")
+}
 
 func TestGetPreservesQueryValues(t *testing.T) {
 	r := &httpmock.Registry{}

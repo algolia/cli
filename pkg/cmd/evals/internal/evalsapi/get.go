@@ -38,9 +38,16 @@ func Get(f *cmdutil.Factory, path string, parameters map[string]any) (any, error
 	if response.StatusCode >= 300 {
 		apiErr := &agentStudio.APIError{Status: response.StatusCode, Message: "evaluation request failed", CorrelationID: response.Header.Get("Correlation-ID")}
 		if strings.Contains(response.Header.Get("Content-Type"), "application/json") {
-			var parsed agentStudio.ErrorBase
-			if json.Unmarshal(body, &parsed) == nil && parsed.Message != nil {
-				apiErr.Message = *parsed.Message
+			var parsed struct {
+				Message *string `json:"message"`
+				Detail  *string `json:"detail"`
+			}
+			if json.Unmarshal(body, &parsed) == nil {
+				if parsed.Message != nil {
+					apiErr.Message = *parsed.Message
+				} else if parsed.Detail != nil {
+					apiErr.Message = *parsed.Detail
+				}
 			}
 		}
 		if f.Config != nil {
@@ -66,7 +73,9 @@ func Get(f *cmdutil.Factory, path string, parameters map[string]any) (any, error
 	return safeObject(object), nil
 }
 
-// GoString prevents JSONPath error messages from printing the full response.
+// safeObject wraps a decoded response so that error paths printing it with %#v
+// (for example JSONPath errors) do not leak the full evaluation payload.
 type safeObject map[string]any
 
+// GoString prevents JSONPath error messages from printing the full response.
 func (safeObject) GoString() string { return "EvaluationResponse{[REDACTED]}" }
