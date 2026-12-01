@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 
 	agentStudio "github.com/algolia/algoliasearch-client-go/v4/algolia/agent-studio"
 	"github.com/spf13/cobra"
@@ -13,6 +14,10 @@ import (
 	"github.com/algolia/cli/pkg/cmdutil"
 	"github.com/algolia/cli/pkg/validators"
 )
+
+// completionTimeout is generous because agent tools and LLM calls can be slow,
+// and a client timeout would trigger a retry that re-runs the same completion.
+const completionTimeout = 5 * time.Minute
 
 // NewCreateCmd returns a non-streaming single-turn completion command.
 func NewCreateCmd(f *cmdutil.Factory) *cobra.Command {
@@ -26,7 +31,7 @@ func NewCreateCmd(f *cmdutil.Factory) *cobra.Command {
 		Example:     `$ algolia agentstudio completions create 11111111-1111-4111-8111-111111111111 "Hello"`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if strings.TrimSpace(args[0]) == "" || strings.TrimSpace(args[1]) == "" {
-				return fmt.Errorf("agent ID and prompt must not be empty")
+				return cmdutil.FlagErrorf("agent ID and prompt must not be empty")
 			}
 			printer, err := printFlags.ToPrinter()
 			if err != nil {
@@ -41,7 +46,13 @@ func NewCreateCmd(f *cmdutil.Factory) *cobra.Command {
 			messages := agentStudio.ArrayOfMessageV4AsMessagesUnion([]agentStudio.MessageV4{*message})
 			body := agentStudio.NewAgentCompletionRequest(agentStudio.WithAgentCompletionRequestMessages(*messages))
 			req := client.NewApiCreateAgentCompletionRequest(args[0], agentStudio.COMPATIBILITY_MODE_AI_SDK_4, agentStudio.AgentCompletionRequestAsAgentCompletionRequestUnion(body)).WithStream(false)
-			response, bodyBytes, err := client.CreateAgentCompletionWithHTTPInfo(req)
+			f.IOStreams.StartProgressIndicatorWithLabel("Creating completion")
+			response, bodyBytes, err := client.CreateAgentCompletionWithHTTPInfo(
+				req,
+				agentStudio.WithReadTimeout(completionTimeout),
+				agentStudio.WithWriteTimeout(completionTimeout),
+			)
+			f.IOStreams.StopProgressIndicator()
 			if response != nil && response.Body != nil {
 				defer response.Body.Close()
 			}
