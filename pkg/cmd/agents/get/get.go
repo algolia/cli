@@ -120,8 +120,8 @@ func runGetCmd(opts *GetOptions) error {
 		}
 	}
 	output := printableAgent{
-		ID: typed.Id, Name: typed.Name, Description: typed.Description, Status: typed.Status,
-		ProviderID: typed.ProviderId, Model: typed.Model, Instructions: typed.Instructions,
+		Id: typed.Id, Name: typed.Name, Description: typed.Description, Status: typed.Status,
+		ProviderId: typed.ProviderId, Model: typed.Model, Instructions: typed.Instructions,
 		SystemPrompt: typed.SystemPrompt, Config: typed.Config, Tools: outputTools,
 		TemplateType: typed.TemplateType, CreatedAt: typed.CreatedAt, UpdatedAt: typed.UpdatedAt,
 		LastUsedAt: typed.LastUsedAt, json: encoded,
@@ -132,11 +132,13 @@ func runGetCmd(opts *GetOptions) error {
 // Keep SDK field names and JSON tags available to JSONPath while rendering the
 // original tools payload in JSON and JSONPath output.
 type printableAgent struct {
-	ID           any `json:"id"`
+	// Id and ProviderId keep the SDK's Go field names so existing JSONPath
+	// templates such as {.Id} keep working.
+	Id           any `json:"id"` //nolint:stylecheck
 	Name         any `json:"name"`
 	Description  any `json:"description"`
 	Status       any `json:"status"`
-	ProviderID   any `json:"providerId"`
+	ProviderId   any `json:"providerId"` //nolint:stylecheck
 	Model        any `json:"model"`
 	Instructions any `json:"instructions"`
 	SystemPrompt any `json:"systemPrompt"`

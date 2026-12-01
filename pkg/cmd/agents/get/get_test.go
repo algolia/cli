@@ -62,6 +62,7 @@ func TestGetAgentPreservesToolDescription(t *testing.T) {
 		{"jsonpath", "agt_1 -o jsonpath={.tools[0].description}", "Compare selected products"},
 		{"jsonpath name", "agt_1 -o jsonpath={.name}", "test-agent"},
 		{"jsonpath Go field name", "agt_1 -o jsonpath={.Name}", "test-agent"},
+		{"jsonpath Go identifier name", "agt_1 -o jsonpath={.Id}", "agt_1"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			r := &httpmock.Registry{}
