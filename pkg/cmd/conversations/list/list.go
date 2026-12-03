@@ -18,13 +18,15 @@ type ListOptions struct {
 	AgentStudioClient func() (*agentStudio.APIClient, error)
 	PrintFlags        *cmdutil.PrintFlags
 
-	AgentID         string
-	Page            int32
-	Limit           int32
-	StartDate       string
-	EndDate         string
-	IncludeFeedback bool
-	SetFeedback     bool
+	AgentID                string
+	Page                   int32
+	Limit                  int32
+	StartDate              string
+	EndDate                string
+	IncludeFeedback        bool
+	SetFeedback            bool
+	IncludeImpactAnalytics bool
+	SetImpactAnalytics     bool
 }
 
 // NewListCmd returns the `conversations list` command.
@@ -52,10 +54,14 @@ func NewListCmd(f *cmdutil.Factory) *cobra.Command {
 
 			# Filter by date range
 			$ algolia agentstudio conversations list 11111111-1111-4111-8111-111111111111 --start-date 2026-01-01 --end-date 2026-01-31
+
+			# Include impact analytics
+			$ algolia agentstudio conversations list 11111111-1111-4111-8111-111111111111 --include-impact-analytics
 		`),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.AgentID = args[0]
 			opts.SetFeedback = cmd.Flags().Changed("include-feedback")
+			opts.SetImpactAnalytics = cmd.Flags().Changed("include-impact-analytics")
 			return runListCmd(opts)
 		},
 	}
@@ -66,6 +72,7 @@ func NewListCmd(f *cmdutil.Factory) *cobra.Command {
 	cmd.Flags().StringVar(&opts.EndDate, "end-date", "", "Created before this date (YYYY-MM-DD)")
 	cmd.Flags().
 		BoolVar(&opts.IncludeFeedback, "include-feedback", false, "Include feedback per conversation")
+	cmd.Flags().BoolVar(&opts.IncludeImpactAnalytics, "include-impact-analytics", false, "Include impact analytics per conversation")
 
 	opts.PrintFlags.AddFlags(cmd)
 	return cmd
@@ -97,6 +104,9 @@ func runListCmd(opts *ListOptions) error {
 	}
 	if opts.SetFeedback {
 		req = req.WithIncludeFeedback(opts.IncludeFeedback)
+	}
+	if opts.SetImpactAnalytics {
+		req = req.WithIncludeImpactAnalytics(opts.IncludeImpactAnalytics)
 	}
 
 	opts.IO.StartProgressIndicatorWithLabel("Fetching conversations")
