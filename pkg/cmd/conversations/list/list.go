@@ -27,6 +27,14 @@ type ListOptions struct {
 	SetFeedback            bool
 	IncludeImpactAnalytics bool
 	SetImpactAnalytics     bool
+	FeedbackVote           int32
+	SetFeedbackVote        bool
+	Clicked                bool
+	SetClicked             bool
+	Converted              bool
+	SetConverted           bool
+	HasAlgoliaSearch       bool
+	SetHasAlgoliaSearch    bool
 }
 
 // NewListCmd returns the `conversations list` command.
@@ -57,11 +65,27 @@ func NewListCmd(f *cmdutil.Factory) *cobra.Command {
 
 			# Include impact analytics
 			$ algolia agentstudio conversations list 11111111-1111-4111-8111-111111111111 --include-impact-analytics
+
+			# Filter conversations by feedback and impact
+			$ algolia agentstudio conversations list 11111111-1111-4111-8111-111111111111 --include-feedback --feedback-vote 1 --include-impact-analytics --clicked
 		`),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.AgentID = args[0]
 			opts.SetFeedback = cmd.Flags().Changed("include-feedback")
 			opts.SetImpactAnalytics = cmd.Flags().Changed("include-impact-analytics")
+			opts.SetFeedbackVote = cmd.Flags().Changed("feedback-vote")
+			opts.SetClicked = cmd.Flags().Changed("clicked")
+			opts.SetConverted = cmd.Flags().Changed("converted")
+			opts.SetHasAlgoliaSearch = cmd.Flags().Changed("has-algolia-search")
+			if opts.SetFeedbackVote && (opts.FeedbackVote < 0 || opts.FeedbackVote > 1) {
+				return cmdutil.FlagErrorf("--feedback-vote must be 0 or 1")
+			}
+			if opts.SetFeedbackVote && !opts.IncludeFeedback {
+				return cmdutil.FlagErrorf("--feedback-vote requires --include-feedback")
+			}
+			if (opts.SetClicked || opts.SetConverted || opts.SetHasAlgoliaSearch) && !opts.IncludeImpactAnalytics {
+				return cmdutil.FlagErrorf("impact filters require --include-impact-analytics")
+			}
 			return runListCmd(opts)
 		},
 	}
@@ -73,6 +97,10 @@ func NewListCmd(f *cmdutil.Factory) *cobra.Command {
 	cmd.Flags().
 		BoolVar(&opts.IncludeFeedback, "include-feedback", false, "Include feedback per conversation")
 	cmd.Flags().BoolVar(&opts.IncludeImpactAnalytics, "include-impact-analytics", false, "Include impact analytics per conversation")
+	cmd.Flags().Int32Var(&opts.FeedbackVote, "feedback-vote", 0, "Filter by feedback vote (0 or 1; requires --include-feedback)")
+	cmd.Flags().BoolVar(&opts.Clicked, "clicked", false, "Filter by item clicks (requires --include-impact-analytics)")
+	cmd.Flags().BoolVar(&opts.Converted, "converted", false, "Filter by conversions (requires --include-impact-analytics)")
+	cmd.Flags().BoolVar(&opts.HasAlgoliaSearch, "has-algolia-search", false, "Filter by search tool use (requires --include-impact-analytics)")
 
 	opts.PrintFlags.AddFlags(cmd)
 	return cmd
@@ -107,6 +135,18 @@ func runListCmd(opts *ListOptions) error {
 	}
 	if opts.SetImpactAnalytics {
 		req = req.WithIncludeImpactAnalytics(opts.IncludeImpactAnalytics)
+	}
+	if opts.SetFeedbackVote {
+		req = req.WithFeedbackVote(opts.FeedbackVote)
+	}
+	if opts.SetClicked {
+		req = req.WithClicked(opts.Clicked)
+	}
+	if opts.SetConverted {
+		req = req.WithConverted(opts.Converted)
+	}
+	if opts.SetHasAlgoliaSearch {
+		req = req.WithHasAlgoliaSearch(opts.HasAlgoliaSearch)
 	}
 
 	opts.IO.StartProgressIndicatorWithLabel("Fetching conversations")
