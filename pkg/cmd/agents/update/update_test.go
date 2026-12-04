@@ -173,3 +173,59 @@ func TestUpdateAgent_EmptyStdin(t *testing.T) {
 	assert.Contains(t, err.Error(), "parsing agent JSON")
 	r.Verify(t)
 }
+
+func TestUpdateAgent_PreservesPublicCompareToolFromStdin(t *testing.T) {
+	payload := `{"tools":[{"type":"algolia_compare_products","name":"algolia_compare_products","description":"Compare products carefully"}]}`
+	r := &httpmock.Registry{}
+	var body []byte
+	r.Register(httpmock.REST("PATCH", "agent-studio/1/agents/agt_1"), func(req *http.Request) (*http.Response, error) {
+		body, _ = io.ReadAll(req.Body)
+		return httpmock.StringResponse(updatedAgentBody)(req)
+	})
+	f, out := test.NewFactory(false, r, nil, payload)
+	_, err := test.Execute(update.NewUpdateCmd(f), "agt_1 --file -", out)
+	require.NoError(t, err)
+	assert.JSONEq(t, payload, string(body))
+	r.Verify(t)
+}
+
+func TestUpdateAgent_ToolsPresenceAndOtherFields(t *testing.T) {
+	for _, tt := range []struct{ name, payload string }{
+		{"omitted", `{"description":"other","config":{"temperature":0.7}}`},
+		{"empty", `{"tools":[],"config":{"temperature":0.7}}`},
+		{"null", `{"tools":null,"config":{"temperature":0.7}}`},
+		{"mixed", `{"systemPrompt":"rules","tools":[{"type":"algolia_compare_products","name":"algolia_compare_products","description":"compare"},{"type":"client_side","name":"show","description":"display","inputSchema":{"type":"object","properties":{},"required":[]},"isTerminal":true}],"config":{"max_tokens":100}}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := &httpmock.Registry{}
+			var body []byte
+			r.Register(httpmock.REST("PATCH", "agent-studio/1/agents/agt_1"), func(req *http.Request) (*http.Response, error) {
+				body, _ = io.ReadAll(req.Body)
+				return httpmock.StringResponse(updatedAgentBody)(req)
+			})
+			f, out := test.NewFactory(false, r, nil, tt.payload)
+			_, err := test.Execute(update.NewUpdateCmd(f), "agt_1 --file -", out)
+			require.NoError(t, err)
+			assert.JSONEq(t, tt.payload, string(body))
+			r.Verify(t)
+		})
+	}
+}
+
+func TestUpdateAgent_RejectsInvalidToolsBeforeRequest(t *testing.T) {
+	r := &httpmock.Registry{}
+	f, out := test.NewFactory(false, r, nil, `{"tools":"invalid"}`)
+	_, err := test.Execute(update.NewUpdateCmd(f), "agt_1 --file -", out)
+	require.Error(t, err)
+	assert.Empty(t, r.Requests)
+}
+
+func TestUpdateAgent_InvalidToolsDoesNotExposePayload(t *testing.T) {
+	r := &httpmock.Registry{}
+	f, out := test.NewFactory(false, r, nil, `{"tools":"sensitive-tool-secret"}`)
+	_, err := test.Execute(update.NewUpdateCmd(f), "agt_1 --file -", out)
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "sensitive-tool-secret")
+	assert.NotContains(t, out.Stderr(), "sensitive-tool-secret")
+	assert.Empty(t, r.Requests)
+}

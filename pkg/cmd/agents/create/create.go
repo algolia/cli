@@ -24,6 +24,7 @@ type CreateOptions struct {
 	File         string
 	Name         string
 	Instructions string
+	RawTools     json.RawMessage
 }
 
 // NewCreateCmd returns the `agents create` command.
@@ -86,6 +87,7 @@ func NewCreateCmd(f *cmdutil.Factory) *cobra.Command {
 }
 
 func buildAgent(opts *CreateOptions) (*agentStudio.AgentConfigCreate, error) {
+	opts.RawTools = nil
 	raw, err := cmdutil.JSONPayload(opts.JSON, opts.File, opts.IO.In)
 	if err != nil {
 		return nil, err
@@ -103,6 +105,11 @@ func buildAgent(opts *CreateOptions) (*agentStudio.AgentConfigCreate, error) {
 	if body.Name == "" || body.Instructions == "" {
 		return nil, cmdutil.FlagErrorf("agent JSON requires `name` and `instructions`")
 	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &fields); err != nil {
+		return nil, fmt.Errorf("parsing agent JSON: %w", err)
+	}
+	opts.RawTools = fields["tools"]
 
 	return &body, nil
 }
@@ -125,7 +132,12 @@ func runCreateCmd(opts *CreateOptions) error {
 
 	opts.IO.StartProgressIndicatorWithLabel("Creating agent")
 
-	res, err := client.CreateAgent(client.NewApiCreateAgentRequest(body))
+	var requestOptions []agentStudio.RequestOption
+	if opts.RawTools != nil {
+		// Preserve tool variants and fields not yet modeled by the pinned SDK.
+		requestOptions = append(requestOptions, agentStudio.WithBodyParam("tools", opts.RawTools))
+	}
+	res, err := client.CreateAgent(client.NewApiCreateAgentRequest(body), requestOptions...)
 	if err != nil {
 		opts.IO.StopProgressIndicator()
 		return err
