@@ -3,6 +3,9 @@ package auth
 import (
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
+	"reflect"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -94,6 +97,13 @@ func WithRemediation(err error) error {
 
 // CheckACLs check if the current profile has the right ACLs to execute the command
 func CheckACLs(cmd *cobra.Command, f *cmdutil.Factory) error {
+	baseURLFlag := cmd.Flags().Lookup("base-url")
+	if baseURLFlag == nil {
+		baseURLFlag = cmd.InheritedFlags().Lookup("base-url")
+	}
+	if baseURLFlag != nil && baseURLFlag.Changed && f.AgentStudioBaseURL == "" {
+		return errors.New("--base-url cannot be empty")
+	}
 	if cmd.Annotations == nil {
 		return nil
 	}
@@ -103,6 +113,24 @@ func CheckACLs(cmd *cobra.Command, f *cmdutil.Factory) error {
 		return nil
 	}
 	neededACLs := strings.Split(aclsAsString, ",")
+	if f.AgentStudioBaseURL != "" {
+		if _, err := cmdutil.ParseAgentStudioURL(f.AgentStudioBaseURL); err != nil {
+			return err
+		}
+		flag := cmd.Flags().Lookup("search-hosts")
+		if flag == nil {
+			flag = cmd.InheritedFlags().Lookup("search-hosts")
+		}
+		hosts := f.Config.Profile().GetSearchHosts()
+		if flag == nil || !flag.Changed || len(hosts) == 0 || !reflect.DeepEqual(hosts, f.Config.Profile().SearchHosts) {
+			return errors.New("--base-url requires explicit --search-hosts for the API key ACL preflight (and no conflicting ALGOLIA_SEARCH_HOSTS)")
+		}
+		for _, host := range hosts {
+			if !validAgentStudioPreflightHost(host) {
+				return errors.New("invalid --search-hosts for Agent Studio ACL preflight; use HTTPS or loopback HTTP hosts without credentials, paths, or queries")
+			}
+		}
+	}
 
 	client, err := f.SearchClient()
 	if err != nil {
@@ -125,6 +153,9 @@ func CheckACLs(cmd *cobra.Command, f *cmdutil.Factory) error {
 	}
 	apiKey, err := client.GetApiKey(client.NewApiGetApiKeyRequest(key))
 	if err != nil {
+		if f.AgentStudioBaseURL != "" {
+			return errors.New(cmdutil.RedactCredential(err.Error(), key))
+		}
 		return err
 	}
 
@@ -139,6 +170,22 @@ func CheckACLs(cmd *cobra.Command, f *cmdutil.Factory) error {
 	}
 
 	return nil
+}
+
+func validAgentStudioPreflightHost(host string) bool {
+	host = strings.TrimSpace(host)
+	if !strings.Contains(host, "://") {
+		host = "https://" + host
+	}
+	u, err := url.Parse(host)
+	if err != nil || u.Host == "" || u.Hostname() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || (u.Scheme != "https" && u.Scheme != "http") {
+		return false
+	}
+	if u.Scheme == "http" {
+		ip := net.ParseIP(u.Hostname())
+		return u.Hostname() == "localhost" || (ip != nil && ip.IsLoopback())
+	}
+	return true
 }
 
 func IsAuthCheckEnabled(cmd *cobra.Command) bool {

@@ -168,3 +168,93 @@ See https://www.algolia.com/doc/guides/security/api-keys/#rights-and-restriction
 		})
 	}
 }
+
+func TestAgentStudioOverrideRequiresExplicitValidSearchHosts(t *testing.T) {
+	for _, tc := range []struct {
+		name, flag string
+		wantErr    bool
+	}{
+		{name: "missing", wantErr: true},
+		{name: "empty", flag: "", wantErr: true},
+		{name: "invalid", flag: "not a host", wantErr: true},
+		{name: "credentials", flag: "https://user:secret@example.com", wantErr: true},
+		{name: "path", flag: "https://example.com/path", wantErr: true},
+		{name: "remote http", flag: "http://remote.example", wantErr: true},
+		{name: "explicit https", flag: "https://search.example", wantErr: false},
+		{name: "loopback http", flag: "http://127.0.0.1:8080", wantErr: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &httpmock.Registry{}
+			r.Register(httpmock.REST("GET", "1/keys"), httpmock.JSONResponse(search.ListApiKeysResponse{}))
+			f, _ := test.NewFactory(false, r, nil, "")
+			f.AgentStudioBaseURL = "http://localhost:8000"
+			cmd := &cobra.Command{Annotations: map[string]string{"acls": "settings"}}
+			cmd.Flags().StringSliceVar(&f.Config.Profile().SearchHosts, "search-hosts", nil, "")
+			if tc.name != "missing" {
+				require.NoError(t, cmd.Flags().Set("search-hosts", tc.flag))
+			}
+			err := CheckACLs(cmd, f)
+			if tc.wantErr {
+				require.Error(t, err)
+				assert.NotContains(t, err.Error(), "secret")
+				assert.Empty(t, r.Requests)
+			} else {
+				require.NoError(t, err)
+				r.Verify(t)
+			}
+		})
+	}
+}
+
+func TestAgentStudioInvalidBaseURLFailsBeforeACLRequest(t *testing.T) {
+	r := &httpmock.Registry{}
+	f, _ := test.NewFactory(false, r, nil, "")
+	f.AgentStudioBaseURL = "https://user:url-secret@example.com"
+	cmd := &cobra.Command{Annotations: map[string]string{"acls": "settings"}}
+	cmd.Flags().StringSliceVar(&f.Config.Profile().SearchHosts, "search-hosts", nil, "")
+	require.NoError(t, cmd.Flags().Set("search-hosts", "https://search.example"))
+	err := CheckACLs(cmd, f)
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "url-secret")
+	assert.Empty(t, r.Requests)
+}
+
+func TestAgentStudioPreflightRedactsAPIKeyFromErrors(t *testing.T) {
+	r := &httpmock.Registry{}
+	r.Register(httpmock.REST("GET", "1/keys"), httpmock.ErrorResponse())
+	r.Register(httpmock.REST("GET", "1/keys/api-secret"), httpmock.ErrorResponseWithBody(map[string]string{"message": "invalid api-secret"}))
+	f, _ := test.NewFactory(false, r, nil, "")
+	f.Config.Profile().APIKey = "api-secret"
+	f.AgentStudioBaseURL = "http://localhost:8000"
+	cmd := &cobra.Command{Annotations: map[string]string{"acls": "settings"}}
+	cmd.Flags().StringSliceVar(&f.Config.Profile().SearchHosts, "search-hosts", nil, "")
+	require.NoError(t, cmd.Flags().Set("search-hosts", "https://search.example"))
+	err := CheckACLs(cmd, f)
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "api-secret")
+}
+
+func TestAgentStudioEmptyBaseURLDoesNotFallBack(t *testing.T) {
+	r := &httpmock.Registry{}
+	f, _ := test.NewFactory(false, r, nil, "")
+	cmd := &cobra.Command{Annotations: map[string]string{"acls": "settings"}}
+	cmd.Flags().StringVar(&f.AgentStudioBaseURL, "base-url", "", "")
+	require.NoError(t, cmd.Flags().Set("base-url", ""))
+	err := CheckACLs(cmd, f)
+	require.Error(t, err)
+	assert.Empty(t, r.Requests)
+}
+
+func TestAgentStudioOverrideRejectsConflictingSearchHostsEnvironment(t *testing.T) {
+	t.Setenv("ALGOLIA_SEARCH_HOSTS", "https://unexpected.example")
+	r := &httpmock.Registry{}
+	f, _ := test.NewFactory(false, r, nil, "")
+	f.AgentStudioBaseURL = "http://localhost:8000"
+	cmd := &cobra.Command{Annotations: map[string]string{"acls": "settings"}}
+	cmd.Flags().StringSliceVar(&f.Config.Profile().SearchHosts, "search-hosts", nil, "")
+	require.NoError(t, cmd.Flags().Set("search-hosts", "https://explicit.example"))
+	err := CheckACLs(cmd, f)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "ALGOLIA_SEARCH_HOSTS")
+	assert.Empty(t, r.Requests)
+}

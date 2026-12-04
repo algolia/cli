@@ -169,6 +169,14 @@ func agentStudioClient(f *cmdutil.Factory, appVersion string) func() (*agentStud
 				ExposeIntermediateNetworkErrors: true,
 			},
 		}
+		if f.AgentStudioBaseURL != "" {
+			target, err := cmdutil.ParseAgentStudioURL(f.AgentStudioBaseURL)
+			if err != nil {
+				return nil, err
+			}
+			clientConf.Hosts = []transport.StatefulHost{transport.NewStatefulHost(target.Scheme, target.Host, call.IsReadWrite)}
+			clientConf.Requester = newAgentStudioRequester(target, apiKey)
+		}
 
 		return agentStudio.NewClientWithConfig(clientConf)
 	}
