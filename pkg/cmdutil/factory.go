@@ -16,12 +16,13 @@ import (
 )
 
 type Factory struct {
-	IOStreams         *iostreams.IOStreams
-	Config            config.IConfig
-	SearchClient      func() (*search.APIClient, error)
-	CrawlerClient     func() (*crawler.Client, error)
-	CompositionClient func() (*composition.APIClient, error)
-	AgentStudioClient func() (*agentStudio.APIClient, error)
+	IOStreams          *iostreams.IOStreams
+	Config             config.IConfig
+	SearchClient       func() (*search.APIClient, error)
+	CrawlerClient      func() (*crawler.Client, error)
+	CompositionClient  func() (*composition.APIClient, error)
+	AgentStudioClient  func() (*agentStudio.APIClient, error)
+	AgentStudioBaseURL string
 
 	// Prompter is the interactive input source used by commands that support
 	// an --interactive mode. Defaulted to a real SurveyPrompter in factory.New;
