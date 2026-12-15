@@ -15,6 +15,7 @@ import (
 	"github.com/algolia/cli/pkg/cmdutil"
 	"github.com/algolia/cli/pkg/config"
 	"github.com/algolia/cli/pkg/iostreams"
+	"github.com/algolia/cli/pkg/printers"
 	"github.com/algolia/cli/pkg/validators"
 )
 
@@ -126,7 +127,16 @@ func runGetCmd(opts *GetOptions) error {
 		TemplateType: typed.TemplateType, CreatedAt: typed.CreatedAt, UpdatedAt: typed.UpdatedAt,
 		LastUsedAt: typed.LastUsedAt, json: encoded,
 	}
-	return p.Print(opts.IO, output)
+	if err := p.Print(opts.IO, output); err != nil {
+		if _, ok := p.(*printers.JSONPathPrinter); ok {
+			// The JSONPath engine formats the values it fails on into its error
+			// (for example a filter over a tool), which would expose tool
+			// configuration. Report the failure without any agent data.
+			return fmt.Errorf("error executing jsonpath template against the agent (details omitted to avoid exposing agent data)")
+		}
+		return err
+	}
+	return nil
 }
 
 // Keep SDK field names and JSON tags available to JSONPath while rendering the

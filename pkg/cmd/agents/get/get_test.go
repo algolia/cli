@@ -148,3 +148,16 @@ func TestGetAgentJSONPathErrorDoesNotExposeToolData(t *testing.T) {
 	assert.NotContains(t, out.String(), "synthetic-sensitive-description")
 	r.Verify(t)
 }
+
+func TestGetAgentNestedJSONPathErrorDoesNotExposeToolData(t *testing.T) {
+	const response = `{"id":"agt_1","name":"test-agent","instructions":"Hello","status":"draft","config":{},"createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z","tools":[{"type":"algolia_compare_products","name":"algolia_compare_products","description":"synthetic-sensitive-description"}]}`
+	r := &httpmock.Registry{}
+	r.Register(httpmock.REST("GET", "agent-studio/1/agents/agt_1"), httpmock.StringResponse(response))
+	f, out := test.NewFactory(false, r, nil, "")
+	_, err := test.Execute(get.NewGetCmd(f), `agt_1 -o jsonpath={.tools[0][?(@.description>1)]}`, out)
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "synthetic-sensitive-description")
+	assert.NotContains(t, out.String(), "synthetic-sensitive-description")
+	assert.NotContains(t, out.Stderr(), "synthetic-sensitive-description")
+	r.Verify(t)
+}
