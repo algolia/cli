@@ -8,6 +8,7 @@ import (
 	agentStudio "github.com/algolia/algoliasearch-client-go/v4/algolia/agent-studio"
 	"github.com/spf13/cobra"
 
+	"github.com/algolia/cli/pkg/cmd/agents/agentoutput"
 	"github.com/algolia/cli/pkg/cmdutil"
 	"github.com/algolia/cli/pkg/config"
 	"github.com/algolia/cli/pkg/iostreams"
@@ -137,18 +138,27 @@ func runCreateCmd(opts *CreateOptions) error {
 		// Preserve tool variants and fields not yet modeled by the pinned SDK.
 		requestOptions = append(requestOptions, agentStudio.WithBodyParam("tools", opts.RawTools))
 	}
-	res, err := client.CreateAgent(client.NewApiCreateAgentRequest(body), requestOptions...)
+	res, rawBody, err := client.CreateAgentWithHTTPInfo(client.NewApiCreateAgentRequest(body), requestOptions...)
+	opts.IO.StopProgressIndicator()
 	if err != nil {
-		opts.IO.StopProgressIndicator()
+		return err
+	}
+	agent, err := agentoutput.Parse(res, rawBody)
+	if err != nil {
 		return err
 	}
 
-	opts.IO.StopProgressIndicator()
-
 	if opts.IO.IsStdoutTTY() {
 		cs := opts.IO.ColorScheme()
-		fmt.Fprintf(opts.IO.Out, "%s Created agent %s\n", cs.SuccessIcon(), res.Id)
+		fmt.Fprintf(opts.IO.Out, "%s Created agent %s\n", cs.SuccessIcon(), agentID(agent))
 	}
 
-	return p.Print(opts.IO, res)
+	return agentoutput.Print(opts.IO, p, agent)
+}
+
+func agentID(a *agentoutput.Agent) string {
+	if a == nil || a.Response == nil {
+		return ""
+	}
+	return a.Response.Id
 }

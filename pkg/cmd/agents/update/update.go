@@ -8,6 +8,7 @@ import (
 	agentStudio "github.com/algolia/algoliasearch-client-go/v4/algolia/agent-studio"
 	"github.com/spf13/cobra"
 
+	"github.com/algolia/cli/pkg/cmd/agents/agentoutput"
 	"github.com/algolia/cli/pkg/cmdutil"
 	"github.com/algolia/cli/pkg/config"
 	"github.com/algolia/cli/pkg/iostreams"
@@ -140,18 +141,20 @@ func runUpdateCmd(opts *UpdateOptions) error {
 		// Preserve tool variants and fields not yet modeled by the pinned SDK.
 		requestOptions = append(requestOptions, agentStudio.WithBodyParam("tools", opts.RawTools))
 	}
-	res, err := client.UpdateAgent(client.NewApiUpdateAgentRequest(opts.AgentID, body), requestOptions...)
+	res, rawBody, err := client.UpdateAgentWithHTTPInfo(client.NewApiUpdateAgentRequest(opts.AgentID, body), requestOptions...)
+	opts.IO.StopProgressIndicator()
 	if err != nil {
-		opts.IO.StopProgressIndicator()
 		return err
 	}
-
-	opts.IO.StopProgressIndicator()
+	agent, err := agentoutput.Parse(res, rawBody)
+	if err != nil {
+		return err
+	}
 
 	if opts.IO.IsStdoutTTY() {
 		cs := opts.IO.ColorScheme()
 		fmt.Fprintf(opts.IO.Out, "%s Updated agent %s\n", cs.SuccessIcon(), opts.AgentID)
 	}
 
-	return p.Print(opts.IO, res)
+	return agentoutput.Print(opts.IO, p, agent)
 }

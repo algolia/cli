@@ -229,3 +229,14 @@ func TestUpdateAgent_InvalidToolsDoesNotExposePayload(t *testing.T) {
 	assert.NotContains(t, out.Stderr(), "sensitive-tool-secret")
 	assert.Empty(t, r.Requests)
 }
+
+func TestUpdateAgent_PrintsUnmodeledToolFieldsFromResponse(t *testing.T) {
+	const response = `{"id":"agt_1","name":"bot","instructions":"help","status":"draft","config":{},"createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z","tools":[{"type":"algolia_compare_products","name":"algolia_compare_products","description":"Compare selected products"}]}`
+	r := &httpmock.Registry{}
+	r.Register(httpmock.REST("PATCH", "agent-studio/1/agents/agt_1"), httpmock.StringResponse(response))
+	f, out := test.NewFactory(false, r, nil, "")
+	_, err := test.Execute(update.NewUpdateCmd(f), `agt_1 --name bot -o jsonpath={.tools[0].description}`, out)
+	require.NoError(t, err)
+	assert.Equal(t, "Compare selected products", strings.TrimSpace(out.String()))
+	r.Verify(t)
+}

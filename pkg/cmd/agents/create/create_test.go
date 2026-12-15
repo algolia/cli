@@ -302,3 +302,14 @@ func TestCreateAgent_PreservesToolsFromJSONFlag(t *testing.T) {
 	assert.JSONEq(t, payload, string(body))
 	r.Verify(t)
 }
+
+func TestCreateAgent_PrintsUnmodeledToolFieldsFromResponse(t *testing.T) {
+	const response = `{"id":"agt_1","name":"bot","instructions":"help","status":"draft","config":{},"createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z","tools":[{"type":"algolia_compare_products","name":"algolia_compare_products","description":"Compare selected products"}]}`
+	r := &httpmock.Registry{}
+	r.Register(httpmock.REST("POST", "agent-studio/1/agents"), httpmock.StringResponse(response))
+	f, out := test.NewFactory(false, r, nil, "")
+	_, err := test.Execute(create.NewCreateCmd(f), `--name bot --instructions help -o jsonpath={.tools[0].description}`, out)
+	require.NoError(t, err)
+	assert.Equal(t, "Compare selected products", strings.TrimSpace(out.String()))
+	r.Verify(t)
+}
