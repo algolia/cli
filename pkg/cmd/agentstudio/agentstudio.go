@@ -7,6 +7,7 @@ import (
 	"github.com/algolia/cli/pkg/cmd/alloweddomains"
 	"github.com/algolia/cli/pkg/cmd/completions"
 	"github.com/algolia/cli/pkg/cmd/conversations"
+	"github.com/algolia/cli/pkg/cmd/evals"
 	"github.com/algolia/cli/pkg/cmd/providers"
 	"github.com/algolia/cli/pkg/cmdutil"
 )
@@ -27,6 +28,7 @@ func NewAgentStudioCmd(f *cmdutil.Factory) *cobra.Command {
 	cmd.AddCommand(alloweddomains.NewAllowedDomainsCmd(f))
 	cmd.AddCommand(conversations.NewConversationsCmd(f))
 	cmd.AddCommand(completions.NewCompletionsCmd(f))
+	cmd.AddCommand(evals.NewEvalsCmd(f))
 	cmd.AddCommand(providers.NewProvidersCmd(f))
 	return cmd
 }
