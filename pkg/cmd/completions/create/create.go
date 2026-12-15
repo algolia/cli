@@ -22,16 +22,25 @@ const completionTimeout = 5 * time.Minute
 // NewCreateCmd returns a non-streaming single-turn completion command.
 func NewCreateCmd(f *cmdutil.Factory) *cobra.Command {
 	printFlags := cmdutil.NewPrintFlags().WithDefaultOutput("json")
+	var stream bool
 	cmd := &cobra.Command{
 		Use:         "create <agent-id> <prompt>",
-		Short:       "Create a non-streaming Agent Studio completion",
-		Long:        "Send a single user message and print the complete JSON response. Server-side agent tools may run. Tool approval requests are returned in the response and are not automatically approved or continued.",
+		Short:       "Create an Agent Studio completion",
+		Long:        "Send a single user message. By default, print the complete JSON response. With --stream, print AI SDK 5 events as newline-delimited JSON; errors return a nonzero exit status and output may be partial. Server-side agent tools may run. Tool approval requests are returned and are not automatically approved or continued.",
 		Args:        validators.ExactArgsWithMsg(2, "agentstudio completions create requires an <agent-id> and <prompt>."),
 		Annotations: map[string]string{"acls": "search"},
 		Example:     `$ algolia agentstudio completions create 11111111-1111-4111-8111-111111111111 "Hello"`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if strings.TrimSpace(args[0]) == "" || strings.TrimSpace(args[1]) == "" {
 				return cmdutil.FlagErrorf("agent ID and prompt must not be empty")
+			}
+			if stream {
+				for _, flag := range []string{"output", "template", "allow-missing-template-keys"} {
+					if cmd.Flags().Changed(flag) {
+						return cmdutil.FlagErrorf("--stream cannot be combined with --%s", flag)
+					}
+				}
+				return streamCompletion(cmd.Context(), f, args[0], args[1])
 			}
 			printer, err := printFlags.ToPrinter()
 			if err != nil {
@@ -89,6 +98,7 @@ func NewCreateCmd(f *cmdutil.Factory) *cobra.Command {
 			return printer.Print(f.IOStreams, result)
 		},
 	}
+	cmd.Flags().BoolVar(&stream, "stream", false, "Stream AI SDK 5 events as newline-delimited JSON")
 	printFlags.AddFlags(cmd)
 	return cmd
 }
