@@ -56,13 +56,14 @@ func TestGetAgent_MissingArg(t *testing.T) {
 }
 
 func TestGetAgentPreservesToolDescription(t *testing.T) {
-	const response = `{"id":"agt_1","name":"test-agent","description":null,"providerId":null,"lastUsedAt":null,"instructions":"Hello","status":"draft","config":{},"createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z","tools":[{"type":"algolia_compare_products","name":"algolia_compare_products","description":"Compare selected products"}]}`
+	const response = `{"id":"agt_1","name":"test-agent","description":null,"providerId":"p1","lastUsedAt":null,"instructions":"Hello","status":"draft","config":{},"createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z","tools":[{"type":"algolia_compare_products","name":"algolia_compare_products","description":"Compare selected products"}]}`
 	for _, tt := range []struct{ name, args, expected string }{
 		{"json", "agt_1", response},
 		{"jsonpath", "agt_1 -o jsonpath={.tools[0].description}", "Compare selected products"},
 		{"jsonpath name", "agt_1 -o jsonpath={.name}", "test-agent"},
 		{"jsonpath Go field name", "agt_1 -o jsonpath={.Name}", "test-agent"},
 		{"jsonpath Go identifier name", "agt_1 -o jsonpath={.Id}", "agt_1"},
+		{"jsonpath Go provider identifier name", "agt_1 -o jsonpath={.ProviderId}", `"p1"`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			r := &httpmock.Registry{}
