@@ -234,6 +234,16 @@ func TestAgentStudioPreflightRedactsAPIKeyFromErrors(t *testing.T) {
 	assert.NotContains(t, err.Error(), "api-secret")
 }
 
+func TestRequiresBaseURLFailsBeforeACLRequest(t *testing.T) {
+	r := &httpmock.Registry{}
+	f, _ := test.NewFactory(false, r, nil, "")
+	cmd := &cobra.Command{Annotations: map[string]string{"acls": "settings", "requires-base-url": "true"}}
+	err := CheckACLs(cmd, f)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "--base-url")
+	assert.Empty(t, r.Requests)
+}
+
 func TestAgentStudioEmptyBaseURLDoesNotFallBack(t *testing.T) {
 	r := &httpmock.Registry{}
 	f, _ := test.NewFactory(false, r, nil, "")

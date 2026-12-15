@@ -12,7 +12,7 @@ func NewListCmd(f *cmdutil.Factory) *cobra.Command {
 	cmd := &cobra.Command{
 		Use: "list", Short: "List evaluation metrics (experimental)",
 		Long: "List evaluation metrics using an experimental API. Availability, schema and stability are not guaranteed. Requires an explicit Agent Studio --base-url.",
-		Args: cobra.NoArgs, Annotations: map[string]string{"acls": "settings"},
+		Args: cobra.NoArgs, Annotations: map[string]string{"acls": "settings", "requires-base-url": "true"},
 		RunE: func(_ *cobra.Command, _ []string) error {
 			printer, err := printFlags.ToPrinter()
 			if err != nil {

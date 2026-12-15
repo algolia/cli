@@ -107,6 +107,9 @@ func CheckACLs(cmd *cobra.Command, f *cmdutil.Factory) error {
 	if cmd.Annotations == nil {
 		return nil
 	}
+	if cmd.Annotations["requires-base-url"] == "true" && f.AgentStudioBaseURL == "" {
+		return cmdutil.FlagErrorf("this experimental command requires an explicit --base-url")
+	}
 
 	aclsAsString, ok := cmd.Annotations["acls"]
 	if !ok {
