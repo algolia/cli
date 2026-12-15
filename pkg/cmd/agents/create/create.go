@@ -8,6 +8,7 @@ import (
 	agentStudio "github.com/algolia/algoliasearch-client-go/v4/algolia/agent-studio"
 	"github.com/spf13/cobra"
 
+	"github.com/algolia/cli/pkg/cmd/agents/agentoutput"
 	"github.com/algolia/cli/pkg/cmdutil"
 	"github.com/algolia/cli/pkg/config"
 	"github.com/algolia/cli/pkg/iostreams"
@@ -24,6 +25,7 @@ type CreateOptions struct {
 	File         string
 	Name         string
 	Instructions string
+	RawTools     json.RawMessage
 }
 
 // NewCreateCmd returns the `agents create` command.
@@ -86,6 +88,7 @@ func NewCreateCmd(f *cmdutil.Factory) *cobra.Command {
 }
 
 func buildAgent(opts *CreateOptions) (*agentStudio.AgentConfigCreate, error) {
+	opts.RawTools = nil
 	raw, err := cmdutil.JSONPayload(opts.JSON, opts.File, opts.IO.In)
 	if err != nil {
 		return nil, err
@@ -103,6 +106,11 @@ func buildAgent(opts *CreateOptions) (*agentStudio.AgentConfigCreate, error) {
 	if body.Name == "" || body.Instructions == "" {
 		return nil, cmdutil.FlagErrorf("agent JSON requires `name` and `instructions`")
 	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &fields); err != nil {
+		return nil, fmt.Errorf("parsing agent JSON: %w", err)
+	}
+	opts.RawTools = fields["tools"]
 
 	return &body, nil
 }
@@ -125,18 +133,32 @@ func runCreateCmd(opts *CreateOptions) error {
 
 	opts.IO.StartProgressIndicatorWithLabel("Creating agent")
 
-	res, err := client.CreateAgent(client.NewApiCreateAgentRequest(body))
+	var requestOptions []agentStudio.RequestOption
+	if opts.RawTools != nil {
+		// Preserve tool variants and fields not yet modeled by the pinned SDK.
+		requestOptions = append(requestOptions, agentStudio.WithBodyParam("tools", opts.RawTools))
+	}
+	res, rawBody, err := client.CreateAgentWithHTTPInfo(client.NewApiCreateAgentRequest(body), requestOptions...)
+	opts.IO.StopProgressIndicator()
 	if err != nil {
-		opts.IO.StopProgressIndicator()
+		return err
+	}
+	agent, err := agentoutput.Parse(res, rawBody)
+	if err != nil {
 		return err
 	}
 
-	opts.IO.StopProgressIndicator()
-
 	if opts.IO.IsStdoutTTY() {
 		cs := opts.IO.ColorScheme()
-		fmt.Fprintf(opts.IO.Out, "%s Created agent %s\n", cs.SuccessIcon(), res.Id)
+		fmt.Fprintf(opts.IO.Out, "%s Created agent %s\n", cs.SuccessIcon(), agentID(agent))
 	}
 
-	return p.Print(opts.IO, res)
+	return agentoutput.Print(opts.IO, p, agent)
+}
+
+func agentID(a *agentoutput.Agent) string {
+	if a == nil || a.Response == nil {
+		return ""
+	}
+	return a.Response.Id
 }

@@ -8,6 +8,7 @@ import (
 	agentStudio "github.com/algolia/algoliasearch-client-go/v4/algolia/agent-studio"
 	"github.com/spf13/cobra"
 
+	"github.com/algolia/cli/pkg/cmd/agents/agentoutput"
 	"github.com/algolia/cli/pkg/cmdutil"
 	"github.com/algolia/cli/pkg/config"
 	"github.com/algolia/cli/pkg/iostreams"
@@ -26,6 +27,7 @@ type UpdateOptions struct {
 	File         string
 	Name         string
 	Instructions string
+	RawTools     json.RawMessage
 }
 
 // NewUpdateCmd returns the `agents update` command.
@@ -87,6 +89,7 @@ func NewUpdateCmd(f *cmdutil.Factory) *cobra.Command {
 }
 
 func buildPatch(opts *UpdateOptions) (*agentStudio.AgentConfigUpdate, error) {
+	opts.RawTools = nil
 	raw, err := cmdutil.JSONPayload(opts.JSON, opts.File, opts.IO.In)
 	if err != nil {
 		return nil, err
@@ -106,6 +109,11 @@ func buildPatch(opts *UpdateOptions) (*agentStudio.AgentConfigUpdate, error) {
 	if err := json.Unmarshal([]byte(raw), &body); err != nil {
 		return nil, fmt.Errorf("parsing agent JSON: %w", err)
 	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &fields); err != nil {
+		return nil, fmt.Errorf("parsing agent JSON: %w", err)
+	}
+	opts.RawTools = fields["tools"]
 
 	return &body, nil
 }
@@ -128,18 +136,25 @@ func runUpdateCmd(opts *UpdateOptions) error {
 
 	opts.IO.StartProgressIndicatorWithLabel("Updating agent")
 
-	res, err := client.UpdateAgent(client.NewApiUpdateAgentRequest(opts.AgentID, body))
+	var requestOptions []agentStudio.RequestOption
+	if opts.RawTools != nil {
+		// Preserve tool variants and fields not yet modeled by the pinned SDK.
+		requestOptions = append(requestOptions, agentStudio.WithBodyParam("tools", opts.RawTools))
+	}
+	res, rawBody, err := client.UpdateAgentWithHTTPInfo(client.NewApiUpdateAgentRequest(opts.AgentID, body), requestOptions...)
+	opts.IO.StopProgressIndicator()
 	if err != nil {
-		opts.IO.StopProgressIndicator()
 		return err
 	}
-
-	opts.IO.StopProgressIndicator()
+	agent, err := agentoutput.Parse(res, rawBody)
+	if err != nil {
+		return err
+	}
 
 	if opts.IO.IsStdoutTTY() {
 		cs := opts.IO.ColorScheme()
 		fmt.Fprintf(opts.IO.Out, "%s Updated agent %s\n", cs.SuccessIcon(), opts.AgentID)
 	}
 
-	return p.Print(opts.IO, res)
+	return agentoutput.Print(opts.IO, p, agent)
 }
