@@ -5,6 +5,7 @@ import (
 	agentStudio "github.com/algolia/algoliasearch-client-go/v4/algolia/agent-studio"
 	"github.com/spf13/cobra"
 
+	"github.com/algolia/cli/pkg/cmd/agents/agentoutput"
 	"github.com/algolia/cli/pkg/cmdutil"
 	"github.com/algolia/cli/pkg/config"
 	"github.com/algolia/cli/pkg/iostreams"
@@ -63,13 +64,14 @@ func runGetCmd(opts *GetOptions) error {
 
 	opts.IO.StartProgressIndicatorWithLabel("Fetching agent")
 
-	res, err := client.GetAgent(client.NewApiGetAgentRequest(opts.AgentID))
+	res, body, err := client.GetAgentWithHTTPInfo(client.NewApiGetAgentRequest(opts.AgentID))
+	opts.IO.StopProgressIndicator()
 	if err != nil {
-		opts.IO.StopProgressIndicator()
 		return err
 	}
-
-	opts.IO.StopProgressIndicator()
-
-	return p.Print(opts.IO, res)
+	agent, err := agentoutput.Parse(res, body)
+	if err != nil {
+		return err
+	}
+	return agentoutput.Print(opts.IO, p, agent)
 }
