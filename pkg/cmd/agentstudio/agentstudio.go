@@ -4,6 +4,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/algolia/cli/pkg/cmd/agents"
+	"github.com/algolia/cli/pkg/cmd/alloweddomains"
+	"github.com/algolia/cli/pkg/cmd/completions"
 	"github.com/algolia/cli/pkg/cmd/conversations"
 	"github.com/algolia/cli/pkg/cmd/evals"
 	"github.com/algolia/cli/pkg/cmd/providers"
@@ -23,7 +25,9 @@ func NewAgentStudioCmd(f *cmdutil.Factory) *cobra.Command {
 	cmd.PersistentFlags().StringVar(&f.AgentStudioBaseURL, "base-url", "", "Agent Studio API base URL (HTTPS or loopback HTTP), including any proxy path prefix")
 
 	cmd.AddCommand(agents.NewAgentsCmd(f))
+	cmd.AddCommand(alloweddomains.NewAllowedDomainsCmd(f))
 	cmd.AddCommand(conversations.NewConversationsCmd(f))
+	cmd.AddCommand(completions.NewCompletionsCmd(f))
 	cmd.AddCommand(evals.NewEvalsCmd(f))
 	cmd.AddCommand(providers.NewProvidersCmd(f))
 	return cmd
