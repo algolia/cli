@@ -77,9 +77,9 @@ func NewLoginCmd(f *cmdutil.Factory) *cobra.Command {
 			A local HTTP server is started to receive the OAuth redirect
 			automatically - no code copy-paste required.
 
-			Use --no-browser if the browser cannot be opened automatically
-			(e.g. SSH sessions, containers). The URL will be printed for you
-			to open manually; the CLI still waits for the redirect.
+			Use --no-browser if the CLI cannot open the browser automatically.
+			The URL is printed for you to open manually. Open it on the machine
+			that runs the CLI, because the CLI waits for the redirect to localhost.
 
 			Use --non-interactive to sign in without any prompt and print the
 			result as JSON. It signs in only: no application is configured unless
@@ -113,7 +113,7 @@ func NewLoginCmd(f *cmdutil.Factory) *cobra.Command {
 		StringVar(&opts.Region, "region", "", "Region for the first application when the account has none (e.g. EU, UK, USC, USE, USW)")
 	cmd.Flags().StringVar(&opts.ProfileName, "profile-name", "", "Alias for the application (defaults to the application name)")
 	cmd.Flags().BoolVar(&opts.Default, "default", true, "Set the application as the current one")
-	cmd.Flags().BoolVar(&opts.NoBrowser, "no-browser", false, "Print the authorize URL instead of opening the browser")
+	cmd.Flags().BoolVar(&opts.NoBrowser, "no-browser", false, "Print the authorize URL instead of opening the browser (open it on the machine that runs the CLI)")
 	cmd.Flags().
 		BoolVar(&opts.NonInteractive, "non-interactive", false, "Sign in without prompting and print JSON; configures no application unless --app-name is set")
 	opts.PrintFlags.AddFlags(cmd)

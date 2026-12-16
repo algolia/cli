@@ -89,7 +89,7 @@ algolia auth login
 ```
 
 If your account has no application, the CLI prompts you to create one.
-On a machine without a browser (SSH, container), use `algolia auth login --no-browser`.
+If the CLI can't open a browser, use `algolia auth login --no-browser` and open the printed URL on the machine that runs the CLI.
 Check your status anytime with `algolia auth status`.
 
 ### Choose an application
