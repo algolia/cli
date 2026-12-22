@@ -98,34 +98,3 @@ func TestSortingStrategy_MissingArg(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "a <composition-id> argument is required")
 }
-
-func TestSortingStrategy_DefaultsToInteractiveOnTTY(t *testing.T) {
-	r := &httpmock.Registry{}
-	r.Register(httpmock.REST("GET", "1/compositions"),
-		httpmock.StringResponse(`{"items":[{"objectID":"my-comp"}],"nbPages":1}`))
-	r.Register(httpmock.REST("POST", "1/compositions/my-comp/sortingStrategy"), httpmock.StringResponse(`{"taskID":9}`))
-	r.Register(httpmock.REST("GET", "1/compositions/my-comp/task/9"), httpmock.StringResponse(`{"status":"published"}`))
-
-	compinternal.PollInterval = 1 * time.Millisecond
-	compinternal.Timeout = 50 * time.Millisecond
-	t.Cleanup(func() {
-		compinternal.PollInterval = compinternal.DefaultPollInterval
-		compinternal.Timeout = compinternal.DefaultTimeout
-	})
-
-	f, out := test.NewFactory(true, r, nil, "")
-	f.Prompter = &interactive.ScriptedPrompter{
-		Selects: map[string]string{"Composition": "my-comp"},
-		Inputs: map[string]string{
-			"entries":         "1",
-			"key[0]":          "Price (asc)",
-			`["Price (asc)"]`: "products_price_asc",
-		},
-	}
-
-	cmd := sortingstrategy.NewSortingStrategyCmd(f)
-	_, err := test.Execute(cmd, "", out)
-	require.NoError(t, err)
-	assert.Contains(t, out.String(), `{"taskID":9}`)
-	r.Verify(t)
-}

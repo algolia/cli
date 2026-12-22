@@ -13,134 +13,115 @@ import (
 
 // ResolveBodyMode validates --file and --interactive, defaulting to interactive
 // when neither flag is passed on a terminal.
-func ResolveBodyMode(cmd *cobra.Command, file string, interactive bool, canPrompt bool) (bool, error) {
-	if interactive && file != "" {
+func ResolveBodyMode(cmd *cobra.Command, file string, isInteractive, canPrompt bool) (bool, error) {
+	if isInteractive && file != "" {
 		return false, cmdutil.FlagErrorf("exactly one of `--file` or `--interactive` is required")
 	}
-	if !interactive && file == "" {
+	if !isInteractive && file == "" {
 		if canPrompt && !cmd.Flags().Changed("interactive") && !cmd.Flags().Changed("file") {
 			return true, nil
 		}
 		return false, cmdutil.FlagErrorf("exactly one of `--file` or `--interactive` is required")
 	}
-	if interactive && !canPrompt {
+	if isInteractive && !canPrompt {
 		return false, cmdutil.FlagErrorf("`--interactive` requires a terminal; use `--file` instead")
 	}
-	return interactive, nil
+	return isInteractive, nil
 }
 
-// ResolveCompositionID returns the id from args, or prompts a selector over
-// existing compositions when the argument is omitted on a terminal.
+// ResolveCompositionID returns args[0] or prompts a selector over existing compositions.
 func ResolveCompositionID(
 	args []string,
 	canPrompt bool,
 	prompter interactive.Prompter,
 	clientF func() (*composition.APIClient, error),
 ) (string, error) {
-	if len(args) > 0 {
-		return args[0], nil
-	}
-	if !canPrompt {
-		return "", cmdutil.FlagErrorf("a <composition-id> argument is required")
-	}
-	return SelectCompositionID(prompter, clientF)
+	return resolveArg(args, 0, "a <composition-id> argument is required", canPrompt, func() (string, error) {
+		return SelectCompositionID(prompter, clientF)
+	})
 }
 
-// ResolveCompositionAndRuleID resolves a composition id and a rule id from args,
-// prompting selectors for whichever is omitted on a terminal. The rule list is
-// scoped to the resolved composition.
+// ResolveCompositionAndRuleID resolves composition and rule IDs from args or selectors.
 func ResolveCompositionAndRuleID(
 	args []string,
 	canPrompt bool,
 	prompter interactive.Prompter,
 	clientF func() (*composition.APIClient, error),
 ) (string, string, error) {
-	compositionID, err := ResolveCompositionID(args, canPrompt, prompter, clientF)
+	compID, err := ResolveCompositionID(args, canPrompt, prompter, clientF)
 	if err != nil {
 		return "", "", err
 	}
-	if len(args) >= 2 {
-		return compositionID, args[1], nil
-	}
-	if !canPrompt {
-		return "", "", cmdutil.FlagErrorf("a <rule-id> argument is required")
-	}
-	ruleID, err := SelectRuleID(prompter, clientF, compositionID)
-	if err != nil {
-		return "", "", err
-	}
-	return compositionID, ruleID, nil
+	ruleID, err := resolveArg(args, 1, "a <rule-id> argument is required", canPrompt, func() (string, error) {
+		return SelectRuleID(prompter, clientF, compID)
+	})
+	return compID, ruleID, err
 }
 
-// ResolveOrPromptCompositionID returns the id from args, or prompts for an id
-// with existing composition ids suggested on Tab when omitted on a terminal.
+// ResolveOrPromptCompositionID returns args[0] or prompts for an ID with Tab suggestions.
 func ResolveOrPromptCompositionID(
 	args []string,
 	canPrompt bool,
 	prompter interactive.Prompter,
 	clientF func() (*composition.APIClient, error),
 ) (string, error) {
-	if len(args) > 0 {
-		return args[0], nil
-	}
-	if !canPrompt {
-		return "", cmdutil.FlagErrorf("a <composition-id> argument is required")
-	}
-	ids, _ := listCompositionIDs(clientF)
-	return promptID(prompter, "Composition ID", ids)
+	return resolveArg(args, 0, "a <composition-id> argument is required", canPrompt, func() (string, error) {
+		ids, _ := listCompositionIDs(clientF)
+		return promptID(prompter, "Composition ID", ids)
+	})
 }
 
-// ResolveOrPromptCompositionAndRuleID resolves the composition id and rule id
-// from args, prompting for whichever is omitted with existing ids suggested on
-// Tab.
+// ResolveOrPromptCompositionAndRuleID resolves composition and rule IDs from args or Tab-suggested prompts.
 func ResolveOrPromptCompositionAndRuleID(
 	args []string,
 	canPrompt bool,
 	prompter interactive.Prompter,
 	clientF func() (*composition.APIClient, error),
 ) (string, string, error) {
-	compositionID, err := ResolveOrPromptCompositionID(args, canPrompt, prompter, clientF)
+	compID, err := ResolveOrPromptCompositionID(args, canPrompt, prompter, clientF)
 	if err != nil {
 		return "", "", err
 	}
-	if len(args) >= 2 {
-		return compositionID, args[1], nil
-	}
-	if !canPrompt {
-		return "", "", cmdutil.FlagErrorf("a <rule-id> argument is required")
-	}
-	ids, _ := listRuleIDs(clientF, compositionID)
-	ruleID, err := promptID(prompter, "Rule ID", ids)
-	if err != nil {
-		return "", "", err
-	}
-	return compositionID, ruleID, nil
+	ruleID, err := resolveArg(args, 1, "a <rule-id> argument is required", canPrompt, func() (string, error) {
+		ids, _ := listRuleIDs(clientF, compID)
+		return promptID(prompter, "Rule ID", ids)
+	})
+	return compID, ruleID, err
+}
+
+// SelectCompositionID lists existing compositions and prompts the user to pick one.
+func SelectCompositionID(prompter interactive.Prompter, clientF func() (*composition.APIClient, error)) (string, error) {
+	return selectID(prompter, "Composition", "no compositions found", func() ([]string, error) {
+		return listCompositionIDs(clientF)
+	})
 }
 
 // SelectRuleID lists the rules of a composition and prompts the user to pick one.
 func SelectRuleID(prompter interactive.Prompter, clientF func() (*composition.APIClient, error), compositionID string) (string, error) {
-	ids, err := listRuleIDs(clientF, compositionID)
-	if err != nil {
-		return "", err
-	}
-	if len(ids) == 0 {
-		return "", errors.New("no rules found for composition " + compositionID)
-	}
-	return prompter.Select("Rule", ids)
+	return selectID(prompter, "Rule", "no rules found for composition "+compositionID, func() ([]string, error) {
+		return listRuleIDs(clientF, compositionID)
+	})
 }
 
-// SelectCompositionID lists existing compositions and prompts the user to pick
-// one, returning its object id. Used when a command is called without the
-// composition-id argument on a terminal.
-func SelectCompositionID(prompter interactive.Prompter, clientF func() (*composition.APIClient, error)) (string, error) {
-	ids, err := listCompositionIDs(clientF)
+func resolveArg(args []string, idx int, missingMsg string, canPrompt bool, prompt func() (string, error)) (string, error) {
+	if len(args) > idx {
+		return args[idx], nil
+	}
+	if !canPrompt {
+		return "", cmdutil.FlagErrorf("%s", missingMsg)
+	}
+	return prompt()
+}
+
+func selectID(prompter interactive.Prompter, label, emptyMsg string, list func() ([]string, error)) (string, error) {
+	ids, err := list()
 	if err != nil {
 		return "", err
 	}
 	if len(ids) == 0 {
-		return "", errors.New("no compositions found")
+		return "", errors.New(emptyMsg)
 	}
-	return prompter.Select("Composition", ids)
+	return prompter.Select(label, ids)
 }
 
 func listCompositionIDs(clientF func() (*composition.APIClient, error)) ([]string, error) {

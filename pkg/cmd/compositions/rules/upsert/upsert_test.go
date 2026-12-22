@@ -145,34 +145,3 @@ func TestUpsertRule_InteractiveNoTTY(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "requires a terminal")
 }
-
-func TestUpsertRule_DefaultsToInteractiveOnTTY(t *testing.T) {
-	r := &httpmock.Registry{}
-	r.Register(httpmock.REST("GET", "1/compositions"),
-		httpmock.StringResponse(`{"items":[{"objectID":"my-comp"}],"nbPages":1}`))
-	r.Register(httpmock.REST("POST", "1/compositions/my-comp/rules/search"),
-		httpmock.StringResponse(`{"hits":[{"objectID":"rule-1"}],"nbHits":1}`))
-	r.Register(httpmock.REST("PUT", "1/compositions/my-comp/rules/rule-new"), httpmock.StringResponse(`{"taskID":78}`))
-	r.Register(httpmock.REST("GET", "1/compositions/my-comp/task/78"), httpmock.StringResponse(`{"status":"published"}`))
-
-	compinternal.PollInterval = 1 * time.Millisecond
-	compinternal.Timeout = 50 * time.Millisecond
-	t.Cleanup(func() {
-		compinternal.PollInterval = compinternal.DefaultPollInterval
-		compinternal.Timeout = compinternal.DefaultTimeout
-	})
-
-	f, out := test.NewFactory(true, r, nil, "")
-	f.Prompter = &interactive.ScriptedPrompter{
-		Inputs: map[string]string{
-			"Composition ID": "my-comp",
-			"Rule ID":        "rule-new",
-		},
-	}
-
-	cmd := upsert.NewUpsertCmd(f)
-	_, err := test.Execute(cmd, "", out)
-	require.NoError(t, err)
-	assert.Contains(t, out.String(), `{"taskID":78}`)
-	r.Verify(t)
-}

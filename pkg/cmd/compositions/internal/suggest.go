@@ -10,12 +10,8 @@ import (
 	"github.com/algolia/cli/pkg/interactive"
 )
 
-// indexFields hold an index name as their value (sortingStrategy maps sort
-// labels to index names).
 var indexFields = map[string]bool{"index": true, "indexName": true, "sortingStrategy": true}
 
-// attributeFields hold a single attribute name per entry, completed from the
-// in-scope index's settings.
 var attributeFields = map[string]bool{
 	"attributesToRetrieve":             true,
 	"restrictSearchableAttributes":     true,
@@ -26,22 +22,14 @@ var attributeFields = map[string]bool{
 	"facets":                           true,
 }
 
-// SuggestDeps carries what the composition suggester needs to reach live data.
-// Any nil client disables the suggestions that depend on it.
+// SuggestDeps supplies live API clients for CompositionSuggester. Nil clients disable dependent suggestions.
 type SuggestDeps struct {
 	Search        func() (*search.APIClient, error)
 	Composition   func() (*composition.APIClient, error)
 	CompositionID string
 }
 
-// CompositionSuggester completes composition text fields from live data:
-//   - index fields with the application's index names,
-//   - attribute fields with the in-scope index's attributes (scope["index"]),
-//   - filters with "attribute:" templates from the in-scope index,
-//   - sortBy with the composition's sorting-strategy labels,
-//   - the injected item key with a static format hint.
-//
-// Results are cached for the session and any error yields no suggestions.
+// CompositionSuggester completes composition fields from live indices, attributes, and sorting strategies.
 func CompositionSuggester(deps SuggestDeps) interactive.SuggestFunc {
 	indices := onceIndices(deps.Search)
 	attributes := indexAttributes(deps.Search)
@@ -71,16 +59,14 @@ func scopeIndex(scope map[string]string) string {
 	return scope["indexName"]
 }
 
-// filterTemplates turns an index's attributes into "attribute:" starting points
-// so a filter expression can be built from a real attribute.
 func filterTemplates(attributes func(string) []string, index string) []string {
 	if index == "" {
 		return nil
 	}
 	attrs := attributes(index)
-	out := make([]string, 0, len(attrs))
-	for _, a := range attrs {
-		out = append(out, a+":")
+	out := make([]string, len(attrs))
+	for i, a := range attrs {
+		out[i] = a + ":"
 	}
 	return out
 }
@@ -98,9 +84,9 @@ func onceIndices(searchClient func() (*search.APIClient, error)) func() []string
 		if err != nil {
 			return nil, err
 		}
-		names := make([]string, 0, len(res.Items))
-		for _, idx := range res.Items {
-			names = append(names, idx.Name)
+		names := make([]string, len(res.Items))
+		for i, idx := range res.Items {
+			names[i] = idx.Name
 		}
 		return names, nil
 	})
@@ -150,8 +136,6 @@ func onceSortLabels(compositionClient func() (*composition.APIClient, error), co
 	return func() []string { labels, _ := load(); return labels }
 }
 
-// fetchAttributes returns an index's searchable and facet attribute names, with
-// any modifiers (like unordered(name)) stripped. Returns nil on any error.
 func fetchAttributes(searchClient func() (*search.APIClient, error), index string) []string {
 	client, err := searchClient()
 	if err != nil {
@@ -161,7 +145,6 @@ func fetchAttributes(searchClient func() (*search.APIClient, error), index strin
 	if err != nil {
 		return nil
 	}
-
 	seen := map[string]bool{}
 	var attrs []string
 	for _, list := range [][]string{settings.SearchableAttributes, settings.AttributesForFaceting} {
@@ -176,8 +159,7 @@ func fetchAttributes(searchClient func() (*search.APIClient, error), index strin
 	return attrs
 }
 
-// bareAttribute strips Algolia attribute modifiers, so "unordered(name)" and
-// "filterOnly(brand)" become "name" and "brand".
+// bareAttribute strips Algolia attribute modifiers such as unordered(name) or filterOnly(brand).
 func bareAttribute(a string) string {
 	if open := strings.IndexByte(a, '('); open != -1 {
 		if close := strings.IndexByte(a[open:], ')'); close != -1 {
