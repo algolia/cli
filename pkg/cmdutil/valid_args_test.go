@@ -12,32 +12,10 @@ import (
 	"github.com/algolia/cli/pkg/httpmock"
 )
 
-func TestCompositionIDs(t *testing.T) {
+func TestCompositionCompletions(t *testing.T) {
 	r := &httpmock.Registry{}
-	r.Register(
-		httpmock.REST("GET", "1/compositions"),
-		httpmock.StringResponse(`{"items":[{"objectID":"c1"},{"objectID":"c2"}],"nbPages":1}`),
-	)
-
-	clientF := func() (*composition.APIClient, error) {
-		return composition.NewClientWithConfig(composition.CompositionConfiguration{
-			Configuration: transport.Configuration{AppID: "default", ApiKey: "default", Requester: r},
-		})
-	}
-
-	complete := CompositionIDs(clientF)
-
-	ids, directive := complete(nil, nil, "")
-	assert.Equal(t, []string{"c1", "c2"}, ids)
-	assert.Equal(t, cobra.ShellCompDirectiveNoFileComp, directive)
-
-	// only the first positional argument is completed.
-	ids, _ = complete(nil, []string{"c1"}, "")
-	require.Nil(t, ids)
-}
-
-func TestCompositionAndRuleIDs(t *testing.T) {
-	r := &httpmock.Registry{}
+	r.Register(httpmock.REST("GET", "1/compositions"),
+		httpmock.StringResponse(`{"items":[{"objectID":"c1"},{"objectID":"c2"}],"nbPages":1}`))
 	r.Register(httpmock.REST("GET", "1/compositions"),
 		httpmock.StringResponse(`{"items":[{"objectID":"c1"},{"objectID":"c2"}],"nbPages":1}`))
 	r.Register(httpmock.REST("POST", "1/compositions/c1/rules/search"),
@@ -49,13 +27,18 @@ func TestCompositionAndRuleIDs(t *testing.T) {
 		})
 	}
 
-	complete := CompositionAndRuleIDs(clientF)
-
-	// first arg completes composition ids.
-	ids, _ := complete(nil, nil, "")
+	compOnly := CompositionIDs(clientF)
+	ids, dir := compOnly(nil, nil, "")
 	assert.Equal(t, []string{"c1", "c2"}, ids)
+	assert.Equal(t, cobra.ShellCompDirectiveNoFileComp, dir)
+	ids, _ = compOnly(nil, []string{"c1"}, "")
+	require.Nil(t, ids)
 
-	// second arg completes the chosen composition's rule ids.
-	ids, _ = complete(nil, []string{"c1"}, "")
+	compAndRule := CompositionAndRuleIDs(clientF)
+	ids, _ = compAndRule(nil, nil, "")
+	assert.Equal(t, []string{"c1", "c2"}, ids)
+	ids, _ = compAndRule(nil, []string{"c1"}, "")
 	assert.Equal(t, []string{"r1", "r2"}, ids)
+	ids, _ = compAndRule(nil, []string{"c1", "r1"}, "")
+	require.Nil(t, ids)
 }

@@ -31,67 +31,63 @@ func IndexNames(
 	}
 }
 
-// CompositionIDs returns a function to complete composition object IDs from the given composition client.
-// It completes only the first positional argument (the composition id).
-func CompositionIDs(
-	clientF func() (*composition.APIClient, error),
-) func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-	return func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-		if len(args) > 0 {
+func completePositional(fetchers ...func(args []string) ([]string, error)) cobra.CompletionFunc {
+	return func(_ *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
+		if len(args) >= len(fetchers) {
 			return nil, cobra.ShellCompDirectiveNoFileComp
 		}
-		client, err := clientF()
+		items, err := fetchers[len(args)](args)
 		if err != nil {
 			return nil, cobra.ShellCompDirectiveError
 		}
-		res, err := client.ListCompositions(client.NewApiListCompositionsRequest())
-		if err != nil {
-			return nil, cobra.ShellCompDirectiveError
-		}
-
-		ids := make([]string, 0, len(res.Items))
-		for _, comp := range res.Items {
-			ids = append(ids, comp.ObjectID)
-		}
-		return ids, cobra.ShellCompDirectiveNoFileComp
+		return items, cobra.ShellCompDirectiveNoFileComp
 	}
 }
 
-// CompositionAndRuleIDs completes the composition id on the first argument and,
-// once that is set, the rule ids of that composition on the second.
-func CompositionAndRuleIDs(
-	clientF func() (*composition.APIClient, error),
-) func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-	return func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+func compositionIDFetcher(clientF func() (*composition.APIClient, error)) func([]string) ([]string, error) {
+	return func(_ []string) ([]string, error) {
 		client, err := clientF()
 		if err != nil {
-			return nil, cobra.ShellCompDirectiveError
+			return nil, err
 		}
-		switch len(args) {
-		case 0:
-			res, err := client.ListCompositions(client.NewApiListCompositionsRequest())
-			if err != nil {
-				return nil, cobra.ShellCompDirectiveError
-			}
-			ids := make([]string, 0, len(res.Items))
-			for _, comp := range res.Items {
-				ids = append(ids, comp.ObjectID)
-			}
-			return ids, cobra.ShellCompDirectiveNoFileComp
-		case 1:
-			res, err := client.SearchCompositionRules(client.NewApiSearchCompositionRulesRequest(args[0]))
-			if err != nil {
-				return nil, cobra.ShellCompDirectiveError
-			}
-			ids := make([]string, 0, len(res.Hits))
-			for _, hit := range res.Hits {
-				ids = append(ids, hit.ObjectID)
-			}
-			return ids, cobra.ShellCompDirectiveNoFileComp
-		default:
-			return nil, cobra.ShellCompDirectiveNoFileComp
+		res, err := client.ListCompositions(client.NewApiListCompositionsRequest())
+		if err != nil {
+			return nil, err
 		}
+		ids := make([]string, len(res.Items))
+		for i, comp := range res.Items {
+			ids[i] = comp.ObjectID
+		}
+		return ids, nil
 	}
+}
+
+func ruleIDFetcher(clientF func() (*composition.APIClient, error)) func([]string) ([]string, error) {
+	return func(args []string) ([]string, error) {
+		client, err := clientF()
+		if err != nil {
+			return nil, err
+		}
+		res, err := client.SearchCompositionRules(client.NewApiSearchCompositionRulesRequest(args[0]))
+		if err != nil {
+			return nil, err
+		}
+		ids := make([]string, len(res.Hits))
+		for i, hit := range res.Hits {
+			ids[i] = hit.ObjectID
+		}
+		return ids, nil
+	}
+}
+
+// CompositionIDs completes the composition ID for the first positional argument.
+func CompositionIDs(clientF func() (*composition.APIClient, error)) cobra.CompletionFunc {
+	return completePositional(compositionIDFetcher(clientF))
+}
+
+// CompositionAndRuleIDs completes the composition ID for arg 0 and its rule IDs for arg 1.
+func CompositionAndRuleIDs(clientF func() (*composition.APIClient, error)) cobra.CompletionFunc {
+	return completePositional(compositionIDFetcher(clientF), ruleIDFetcher(clientF))
 }
 
 // CrawlerIDs returns a function to list the crawler IDs from the given crawler client.
