@@ -46,17 +46,6 @@ func addBodyFlags(cmd *cobra.Command, opts *UpsertOptions) {
 	opts.PrintFlags.AddFlags(cmd)
 }
 
-// validateAndRun checks the file/interactive flags then writes the composition.
-func validateAndRun(opts *UpsertOptions) error {
-	if opts.Interactive == (opts.File != "") {
-		return cmdutil.FlagErrorf("exactly one of `--file` or `--interactive` is required")
-	}
-	if opts.Interactive && !opts.IO.CanPrompt() {
-		return cmdutil.FlagErrorf("`--interactive` requires a terminal; use `--file` instead")
-	}
-	return runUpsertCmd(opts)
-}
-
 // NewUpsertCmd returns the `compositions upsert` command. When the id is
 // omitted on a terminal, it prompts for one with existing ids suggested on Tab.
 func NewUpsertCmd(f *cmdutil.Factory) *cobra.Command {
@@ -78,12 +67,17 @@ func NewUpsertCmd(f *cmdutil.Factory) *cobra.Command {
 			$ algolia compositions upsert --interactive
 		`),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			interactive, err := compinternal.ResolveBodyMode(cmd, opts.File, opts.Interactive, opts.IO.CanPrompt())
+			if err != nil {
+				return err
+			}
+			opts.Interactive = interactive
 			id, err := compinternal.ResolveOrPromptCompositionID(args, opts.IO.CanPrompt(), opts.Prompter, opts.CompositionClient)
 			if err != nil {
 				return err
 			}
 			opts.CompositionID = id
-			return validateAndRun(opts)
+			return runUpsertCmd(opts)
 		},
 	}
 

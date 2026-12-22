@@ -64,19 +64,17 @@ func NewSortingStrategyCmd(f *cmdutil.Factory) *cobra.Command {
 			$ algolia compositions sorting-strategy my-comp --interactive
 		`),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			interactive, err := compinternal.ResolveBodyMode(cmd, opts.File, opts.Interactive, opts.IO.CanPrompt())
+			if err != nil {
+				return err
+			}
+			opts.Interactive = interactive
+
 			id, err := compinternal.ResolveCompositionID(args, opts.IO.CanPrompt(), opts.Prompter, opts.CompositionClient)
 			if err != nil {
 				return err
 			}
 			opts.CompositionID = id
-
-			if opts.Interactive == (opts.File != "") {
-				return cmdutil.FlagErrorf("exactly one of `--file` or `--interactive` is required")
-			}
-			if opts.Interactive && !opts.IO.CanPrompt() {
-				return cmdutil.FlagErrorf("`--interactive` requires a terminal; use `--file` instead")
-			}
-
 			return runCmd(opts)
 		},
 	}

@@ -67,28 +67,22 @@ func NewSearchCmd(f *cmdutil.Factory) *cobra.Command {
 			$ algolia compositions search my-comp --interactive
 		`),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := resolveSearchMode(cmd, args, opts); err != nil {
+				return err
+			}
 			id, err := compinternal.ResolveCompositionID(args, opts.IO.CanPrompt(), opts.Prompter, opts.CompositionClient)
 			if err != nil {
 				return err
 			}
 			opts.CompositionID = id
-
-			if opts.Interactive {
-				if err := validateInteractive(cmd, args, opts.IO.CanPrompt()); err != nil {
-					return err
+			if !opts.Interactive {
+				opts.Query = args[1]
+				if cmd.Flags().Changed("hits-per-page") {
+					opts.HitsPerPage = &hitsPerPage
 				}
-				return runSearchCmd(opts)
-			}
-
-			if len(args) < 2 {
-				return cmdutil.FlagErrorf("a <query> argument is required (or use `--interactive`)")
-			}
-			opts.Query = args[1]
-			if cmd.Flags().Changed("hits-per-page") {
-				opts.HitsPerPage = &hitsPerPage
-			}
-			if cmd.Flags().Changed("page") {
-				opts.Page = &page
+				if cmd.Flags().Changed("page") {
+					opts.Page = &page
+				}
 			}
 			return runSearchCmd(opts)
 		},
@@ -103,12 +97,27 @@ func NewSearchCmd(f *cmdutil.Factory) *cobra.Command {
 	return cmd
 }
 
-// validateInteractive rejects `--interactive` without a terminal or combined with request flags, since the prompts build the whole request.
-func validateInteractive(cmd *cobra.Command, args []string, canPrompt bool) error {
+func hasSearchFlags(cmd *cobra.Command) bool {
+	return cmd.Flags().Changed("hits-per-page") || cmd.Flags().Changed("page") || cmd.Flags().Changed("filters")
+}
+
+// resolveSearchMode defaults to interactive on a terminal when neither a query
+// nor search flags are provided, and rejects conflicting flags.
+func resolveSearchMode(cmd *cobra.Command, args []string, opts *SearchOptions) error {
+	canPrompt := opts.IO.CanPrompt()
+	if !cmd.Flags().Changed("interactive") && len(args) < 2 && !hasSearchFlags(cmd) && canPrompt {
+		opts.Interactive = true
+	}
+	if !opts.Interactive {
+		if len(args) < 2 {
+			return cmdutil.FlagErrorf("a <query> argument is required (or use `--interactive`)")
+		}
+		return nil
+	}
 	if !canPrompt {
 		return cmdutil.FlagErrorf("`--interactive` requires a terminal")
 	}
-	if len(args) > 1 || cmd.Flags().Changed("hits-per-page") || cmd.Flags().Changed("page") || cmd.Flags().Changed("filters") {
+	if len(args) > 1 || hasSearchFlags(cmd) {
 		return cmdutil.FlagErrorf("`--interactive` builds the whole request; omit the query argument and the --hits-per-page/--page/--filters flags")
 	}
 	return nil

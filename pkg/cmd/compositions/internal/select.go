@@ -5,10 +5,29 @@ import (
 	"strings"
 
 	"github.com/algolia/algoliasearch-client-go/v4/algolia/composition"
+	"github.com/spf13/cobra"
 
 	"github.com/algolia/cli/pkg/cmdutil"
 	"github.com/algolia/cli/pkg/interactive"
 )
+
+// ResolveBodyMode validates --file and --interactive, defaulting to interactive
+// when neither flag is passed on a terminal.
+func ResolveBodyMode(cmd *cobra.Command, file string, interactive bool, canPrompt bool) (bool, error) {
+	if interactive && file != "" {
+		return false, cmdutil.FlagErrorf("exactly one of `--file` or `--interactive` is required")
+	}
+	if !interactive && file == "" {
+		if canPrompt && !cmd.Flags().Changed("interactive") && !cmd.Flags().Changed("file") {
+			return true, nil
+		}
+		return false, cmdutil.FlagErrorf("exactly one of `--file` or `--interactive` is required")
+	}
+	if interactive && !canPrompt {
+		return false, cmdutil.FlagErrorf("`--interactive` requires a terminal; use `--file` instead")
+	}
+	return interactive, nil
+}
 
 // ResolveCompositionID returns the id from args, or prompts a selector over
 // existing compositions when the argument is omitted on a terminal.
