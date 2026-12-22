@@ -20,8 +20,7 @@ func NewRulesCmd(f *cmdutil.Factory) *cobra.Command {
 
 	cmd.AddCommand(list.NewListCmd(f))
 	cmd.AddCommand(get.NewGetCmd(f))
-	cmd.AddCommand(upsert.NewInsertCmd(f))
-	cmd.AddCommand(upsert.NewUpdateCmd(f))
+	cmd.AddCommand(upsert.NewUpsertCmd(f))
 	cmd.AddCommand(delete.NewDeleteCmd(f))
 	return cmd
 }

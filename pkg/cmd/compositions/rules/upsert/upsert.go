@@ -14,7 +14,6 @@ import (
 	"github.com/algolia/cli/pkg/config"
 	"github.com/algolia/cli/pkg/interactive"
 	"github.com/algolia/cli/pkg/iostreams"
-	"github.com/algolia/cli/pkg/validators"
 )
 
 // UpsertOptions holds dependencies and flags for the rules upsert command.
@@ -59,59 +58,29 @@ func validateAndRun(opts *UpsertOptions) error {
 	return runUpsertCmd(opts)
 }
 
-// NewInsertCmd returns the `compositions rules insert` command: create a rule
-// under a new id. Ids are typed, with no selector.
-func NewInsertCmd(f *cmdutil.Factory) *cobra.Command {
+// NewUpsertCmd returns the `compositions rules upsert` command. When ids are
+// omitted on a terminal, it selects the composition and prompts for the rule id
+// with existing rule ids suggested on Tab.
+func NewUpsertCmd(f *cmdutil.Factory) *cobra.Command {
 	opts := newOptions(f)
 
 	cmd := &cobra.Command{
-		Use:               "insert <composition-id> <rule-id>",
-		Short:             "Create a composition rule",
-		Args:              validators.ExactArgsWithMsg(2, "compositions rules insert requires a <composition-id> and a <rule-id> argument."),
-		ValidArgsFunction: cmdutil.CompositionIDs(opts.CompositionClient),
-		Annotations: map[string]string{
-			"acls": "editSettings",
-		},
-		Example: heredoc.Doc(`
-			# Create a rule from a JSON file
-			$ algolia compositions rules insert my-comp rule-1 --file rule.json
-
-			# Build a new rule interactively
-			$ algolia compositions rules insert my-comp rule-1 --interactive
-		`),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			opts.CompositionID = args[0]
-			opts.ObjectID = args[1]
-			return validateAndRun(opts)
-		},
-	}
-
-	addBodyFlags(cmd, opts)
-	return cmd
-}
-
-// NewUpdateCmd returns the `compositions rules update` command: edit an existing
-// rule, selecting the composition and rule from lists when omitted on a terminal.
-func NewUpdateCmd(f *cmdutil.Factory) *cobra.Command {
-	opts := newOptions(f)
-
-	cmd := &cobra.Command{
-		Use:               "update [composition-id] [rule-id]",
-		Short:             "Update an existing composition rule",
+		Use:               "upsert [composition-id] [rule-id]",
+		Short:             "Create or update a composition rule",
 		Args:              cobra.MaximumNArgs(2),
 		ValidArgsFunction: cmdutil.CompositionAndRuleIDs(opts.CompositionClient),
 		Annotations: map[string]string{
 			"acls": "editSettings",
 		},
 		Example: heredoc.Doc(`
-			# Update a rule from a JSON file
-			$ algolia compositions rules update my-comp rule-1 --file rule.json
+			# Upsert a rule from a JSON file
+			$ algolia compositions rules upsert my-comp rule-1 --file rule.json
 
-			# Pick a composition and rule to update, then build it interactively
-			$ algolia compositions rules update --interactive
+			# Build a rule interactively (prompts for ids when omitted)
+			$ algolia compositions rules upsert --interactive
 		`),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			compositionID, ruleID, err := compinternal.ResolveCompositionAndRuleID(args, opts.IO.CanPrompt(), opts.Prompter, opts.CompositionClient)
+			compositionID, ruleID, err := compinternal.ResolveOrPromptCompositionAndRuleID(args, opts.IO.CanPrompt(), opts.Prompter, opts.CompositionClient)
 			if err != nil {
 				return err
 			}
