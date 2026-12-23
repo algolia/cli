@@ -35,7 +35,11 @@ func TestCompositionSuggester(t *testing.T) {
 	r.Register(httpmock.REST("GET", "1/indexes/alpha/settings"),
 		httpmock.JSONResponse(search.SettingsResponse{
 			SearchableAttributes:  []string{"title,alternative_title", "unordered(brand)"},
-			AttributesForFaceting: []string{"afterDistinct(searchable(publisher))", "filterOnly(category)"},
+			AttributesForFaceting: []string{"afterDistinct(searchable(publisher))", "filterOnly(product type)"},
+		}))
+	r.Register(httpmock.REST("GET", "1/indexes/beta/settings"),
+		httpmock.JSONResponse(search.SettingsResponse{
+			AttributesForFaceting: []string{"color"},
 		}))
 	r.Register(httpmock.REST("GET", "1/compositions/my-comp"),
 		httpmock.StringResponse(`{"objectID":"my-comp","sortingStrategy":{"Price (asc)":"idx_asc"}}`))
@@ -48,9 +52,10 @@ func TestCompositionSuggester(t *testing.T) {
 
 	assert.Equal(t, []string{"alpha", "beta"}, suggest("Composition.index", "index", nil))
 	assert.Equal(t, []string{"alpha", "beta"}, suggest("Composition.sortingStrategy", "sortingStrategy", nil))
-	assert.Equal(t, []string{"title", "alternative_title", "brand", "publisher", "category"}, suggest("params.attributesToRetrieve", "attributesToRetrieve", map[string]string{"index": "alpha"}))
+	assert.Equal(t, []string{"title", "alternative_title", "brand", "publisher", "product type"}, suggest("params.attributesToRetrieve", "attributesToRetrieve", map[string]string{"index": "alpha"}))
 	assert.Equal(t, []string{"publisher"}, suggest("params.facets", "facets", map[string]string{"index": "alpha"}))
-	assert.Equal(t, []string{"publisher:", "category:"}, suggest("params.filters", "filters", map[string]string{"index": "alpha"}))
+	assert.Equal(t, []string{"publisher:", `"product type":`}, suggest("params.filters", "filters", map[string]string{"index": "alpha"}))
+	assert.Equal(t, []string{"color:"}, suggest("injectedItems[0].source.recommend.params.filters", "filters", map[string]string{"index": "alpha", "indexName": "beta"}))
 	assert.Equal(t, []string{"Price (asc)"}, suggest("params.sortBy", "sortBy", nil))
 	assert.Equal(t, []string{"my-injected-group-1"}, suggest("injectedItems[0].key", "key", nil))
 	assert.Nil(t, suggest("params.filters", "filters", nil))

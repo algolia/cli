@@ -1,6 +1,7 @@
 package internal
 
 import (
+	"strconv"
 	"strings"
 	"sync"
 
@@ -40,26 +41,29 @@ func CompositionSuggester(deps SuggestDeps) interactive.SuggestFunc {
 	attributes := indexAttributes(deps.Search)
 	sortLabels := onceSortLabels(deps.Composition, deps.CompositionID)
 
-	return func(_, jsonName string, scope map[string]string) []string {
+	return func(path, jsonName string, scope map[string]string) []string {
 		switch {
 		case jsonName == "key":
 			return []string{"my-injected-group-1"}
 		case jsonName == "sortBy":
 			return sortLabels()
 		case jsonName == "filters":
-			return filterTemplates(attributes(scopeIndex(scope)).filterable)
+			return filterTemplates(attributes(scopeIndex(path, scope)).filterable)
 		case jsonName == "facets":
-			return attributes(scopeIndex(scope)).facets
+			return attributes(scopeIndex(path, scope)).facets
 		case indexFields[jsonName]:
 			return indices()
 		case attributeFields[jsonName]:
-			return attributes(scopeIndex(scope)).all
+			return attributes(scopeIndex(path, scope)).all
 		}
 		return nil
 	}
 }
 
-func scopeIndex(scope map[string]string) string {
+func scopeIndex(path string, scope map[string]string) string {
+	if strings.Contains(path, ".recommend.") && scope["indexName"] != "" {
+		return scope["indexName"]
+	}
 	if idx := scope["index"]; idx != "" {
 		return idx
 	}
@@ -72,7 +76,11 @@ func filterTemplates(facets []string) []string {
 	}
 	out := make([]string, len(facets))
 	for i, a := range facets {
-		out[i] = a + ":"
+		if strings.ContainsAny(a, " \t\":") {
+			out[i] = strconv.Quote(a) + ":"
+		} else {
+			out[i] = a + ":"
+		}
 	}
 	return out
 }

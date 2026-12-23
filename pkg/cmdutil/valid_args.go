@@ -44,39 +44,64 @@ func completePositional(fetchers ...func(args []string) ([]string, error)) cobra
 	}
 }
 
+const idListPageSize = int32(100)
+
+// ListCompositionIDs fetches all composition object IDs across pages.
+func ListCompositionIDs(clientF func() (*composition.APIClient, error)) ([]string, error) {
+	client, err := clientF()
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for page := int32(0); ; page++ {
+		req := client.NewApiListCompositionsRequest().WithPage(page).WithHitsPerPage(idListPageSize)
+		res, err := client.ListCompositions(req)
+		if err != nil {
+			return nil, err
+		}
+		for _, comp := range res.Items {
+			ids = append(ids, comp.ObjectID)
+		}
+		if page+1 >= res.NbPages || len(res.Items) == 0 {
+			return ids, nil
+		}
+	}
+}
+
+// ListRuleIDs fetches all rule object IDs for a composition across pages.
+func ListRuleIDs(clientF func() (*composition.APIClient, error), compositionID string) ([]string, error) {
+	client, err := clientF()
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	hitsPerPage := idListPageSize
+	for page := int32(0); ; page++ {
+		p := page
+		params := &composition.SearchCompositionRulesParams{Page: &p, HitsPerPage: &hitsPerPage}
+		req := client.NewApiSearchCompositionRulesRequest(compositionID).WithSearchCompositionRulesParams(params)
+		res, err := client.SearchCompositionRules(req)
+		if err != nil {
+			return nil, err
+		}
+		for _, hit := range res.Hits {
+			ids = append(ids, hit.ObjectID)
+		}
+		if page+1 >= res.NbPages || len(res.Hits) == 0 {
+			return ids, nil
+		}
+	}
+}
+
 func compositionIDFetcher(clientF func() (*composition.APIClient, error)) func([]string) ([]string, error) {
 	return func(_ []string) ([]string, error) {
-		client, err := clientF()
-		if err != nil {
-			return nil, err
-		}
-		res, err := client.ListCompositions(client.NewApiListCompositionsRequest())
-		if err != nil {
-			return nil, err
-		}
-		ids := make([]string, len(res.Items))
-		for i, comp := range res.Items {
-			ids[i] = comp.ObjectID
-		}
-		return ids, nil
+		return ListCompositionIDs(clientF)
 	}
 }
 
 func ruleIDFetcher(clientF func() (*composition.APIClient, error)) func([]string) ([]string, error) {
 	return func(args []string) ([]string, error) {
-		client, err := clientF()
-		if err != nil {
-			return nil, err
-		}
-		res, err := client.SearchCompositionRules(client.NewApiSearchCompositionRulesRequest(args[0]))
-		if err != nil {
-			return nil, err
-		}
-		ids := make([]string, len(res.Hits))
-		for i, hit := range res.Hits {
-			ids[i] = hit.ObjectID
-		}
-		return ids, nil
+		return ListRuleIDs(clientF, args[0])
 	}
 }
 

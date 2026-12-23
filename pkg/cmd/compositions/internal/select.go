@@ -66,7 +66,7 @@ func ResolveOrPromptCompositionID(
 	clientF func() (*composition.APIClient, error),
 ) (string, error) {
 	return resolveArg(args, 0, "a <composition-id> argument is required", canPrompt, func() (string, error) {
-		ids, _ := listCompositionIDs(clientF)
+		ids, _ := cmdutil.ListCompositionIDs(clientF)
 		return promptID(prompter, "Composition ID", ids)
 	})
 }
@@ -83,7 +83,7 @@ func ResolveOrPromptCompositionAndRuleID(
 		return "", "", err
 	}
 	ruleID, err := resolveArg(args, 1, "a <rule-id> argument is required", canPrompt, func() (string, error) {
-		ids, _ := listRuleIDs(clientF, compID)
+		ids, _ := cmdutil.ListRuleIDs(clientF, compID)
 		return promptID(prompter, "Rule ID", ids)
 	})
 	return compID, ruleID, err
@@ -92,14 +92,14 @@ func ResolveOrPromptCompositionAndRuleID(
 // SelectCompositionID lists existing compositions and prompts the user to pick one.
 func SelectCompositionID(prompter interactive.Prompter, clientF func() (*composition.APIClient, error)) (string, error) {
 	return selectID(prompter, "Composition", "no compositions found", func() ([]string, error) {
-		return listCompositionIDs(clientF)
+		return cmdutil.ListCompositionIDs(clientF)
 	})
 }
 
 // SelectRuleID lists the rules of a composition and prompts the user to pick one.
 func SelectRuleID(prompter interactive.Prompter, clientF func() (*composition.APIClient, error), compositionID string) (string, error) {
 	return selectID(prompter, "Rule", "no rules found for composition "+compositionID, func() ([]string, error) {
-		return listRuleIDs(clientF, compositionID)
+		return cmdutil.ListRuleIDs(clientF, compositionID)
 	})
 }
 
@@ -122,38 +122,6 @@ func selectID(prompter interactive.Prompter, label, emptyMsg string, list func()
 		return "", errors.New(emptyMsg)
 	}
 	return prompter.Select(label, ids)
-}
-
-func listCompositionIDs(clientF func() (*composition.APIClient, error)) ([]string, error) {
-	client, err := clientF()
-	if err != nil {
-		return nil, err
-	}
-	res, err := client.ListCompositions(client.NewApiListCompositionsRequest())
-	if err != nil {
-		return nil, err
-	}
-	ids := make([]string, len(res.Items))
-	for i, comp := range res.Items {
-		ids[i] = comp.ObjectID
-	}
-	return ids, nil
-}
-
-func listRuleIDs(clientF func() (*composition.APIClient, error), compositionID string) ([]string, error) {
-	client, err := clientF()
-	if err != nil {
-		return nil, err
-	}
-	res, err := client.SearchCompositionRules(client.NewApiSearchCompositionRulesRequest(compositionID))
-	if err != nil {
-		return nil, err
-	}
-	ids := make([]string, len(res.Hits))
-	for i, hit := range res.Hits {
-		ids[i] = hit.ObjectID
-	}
-	return ids, nil
 }
 
 func promptID(prompter interactive.Prompter, label string, existing []string) (string, error) {
