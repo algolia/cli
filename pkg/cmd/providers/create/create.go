@@ -1,6 +1,7 @@
 package create
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 
@@ -65,24 +66,35 @@ func NewCreateCmd(f *cmdutil.Factory) *cobra.Command {
 	return cmd
 }
 
-func buildProvider(opts *CreateOptions) (*agentStudio.ProviderAuthenticationCreate, error) {
+type providerCreatePayload struct {
+	Name         string                   `json:"name"`
+	ProviderName agentStudio.ProviderName `json:"providerName"`
+	Input        json.RawMessage          `json:"input"`
+}
+
+func buildProvider(opts *CreateOptions) (map[string]any, error) {
 	raw, err := cmdutil.JSONPayload(opts.JSON, opts.File, opts.IO.In)
 	if err != nil {
 		return nil, err
 	}
 
-	var body agentStudio.ProviderAuthenticationCreate
+	var body providerCreatePayload
 	if err := json.Unmarshal([]byte(raw), &body); err != nil {
 		return nil, fmt.Errorf("parsing provider JSON: %w", err)
 	}
 	if body.Name == "" || !body.ProviderName.IsValid() {
 		return nil, cmdutil.FlagErrorf("provider JSON requires `name` and a valid `providerName`")
 	}
-	if body.Input.GetActualInstance() == nil {
+	trimmed := bytes.TrimSpace(body.Input)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
 		return nil, cmdutil.FlagErrorf("provider JSON requires `input`")
 	}
 
-	return &body, nil
+	return map[string]any{
+		"name":         body.Name,
+		"providerName": body.ProviderName,
+		"input":        body.Input,
+	}, nil
 }
 
 func runCreateCmd(opts *CreateOptions) error {
@@ -103,7 +115,8 @@ func runCreateCmd(opts *CreateOptions) error {
 
 	opts.IO.StartProgressIndicatorWithLabel("Creating provider")
 
-	res, err := client.CreateProvider(client.NewApiCreateProviderRequest(body))
+	// Use CustomPost so user-supplied input JSON is sent verbatim without SDK v4.56.0 InputUnion dropping keys.
+	res, err := client.CustomPost(client.NewApiCustomPostRequest("1/providers").WithBody(body))
 	if err != nil {
 		opts.IO.StopProgressIndicator()
 		return err
@@ -113,7 +126,11 @@ func runCreateCmd(opts *CreateOptions) error {
 
 	if opts.IO.IsStdoutTTY() {
 		cs := opts.IO.ColorScheme()
-		fmt.Fprintf(opts.IO.Out, "%s Created provider %s\n", cs.SuccessIcon(), res.Id)
+		if id, ok := (*res)["id"].(string); ok && id != "" {
+			fmt.Fprintf(opts.IO.Out, "%s Created provider %s\n", cs.SuccessIcon(), id)
+		} else {
+			fmt.Fprintf(opts.IO.Out, "%s Created provider\n", cs.SuccessIcon())
+		}
 	}
 
 	return p.Print(opts.IO, res)
