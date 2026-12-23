@@ -34,8 +34,8 @@ func TestCompositionSuggester(t *testing.T) {
 		httpmock.JSONResponse(search.ListIndicesResponse{Items: []search.FetchedIndex{{Name: "alpha"}, {Name: "beta"}}}))
 	r.Register(httpmock.REST("GET", "1/indexes/alpha/settings"),
 		httpmock.JSONResponse(search.SettingsResponse{
-			SearchableAttributes:  []string{"title", "unordered(brand)"},
-			AttributesForFaceting: []string{"filterOnly(category)"},
+			SearchableAttributes:  []string{"title,alternative_title", "unordered(brand)"},
+			AttributesForFaceting: []string{"afterDistinct(searchable(publisher))", "filterOnly(category)"},
 		}))
 	r.Register(httpmock.REST("GET", "1/compositions/my-comp"),
 		httpmock.StringResponse(`{"objectID":"my-comp","sortingStrategy":{"Price (asc)":"idx_asc"}}`))
@@ -48,8 +48,9 @@ func TestCompositionSuggester(t *testing.T) {
 
 	assert.Equal(t, []string{"alpha", "beta"}, suggest("Composition.index", "index", nil))
 	assert.Equal(t, []string{"alpha", "beta"}, suggest("Composition.sortingStrategy", "sortingStrategy", nil))
-	assert.Equal(t, []string{"title", "brand", "category"}, suggest("params.attributesToRetrieve", "attributesToRetrieve", map[string]string{"index": "alpha"}))
-	assert.Equal(t, []string{"title:", "brand:", "category:"}, suggest("params.filters", "filters", map[string]string{"index": "alpha"}))
+	assert.Equal(t, []string{"title", "alternative_title", "brand", "publisher", "category"}, suggest("params.attributesToRetrieve", "attributesToRetrieve", map[string]string{"index": "alpha"}))
+	assert.Equal(t, []string{"publisher"}, suggest("params.facets", "facets", map[string]string{"index": "alpha"}))
+	assert.Equal(t, []string{"publisher:", "category:"}, suggest("params.filters", "filters", map[string]string{"index": "alpha"}))
 	assert.Equal(t, []string{"Price (asc)"}, suggest("params.sortBy", "sortBy", nil))
 	assert.Equal(t, []string{"my-injected-group-1"}, suggest("injectedItems[0].key", "key", nil))
 	assert.Nil(t, suggest("params.filters", "filters", nil))

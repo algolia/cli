@@ -19,7 +19,12 @@ var attributeFields = map[string]bool{
 	"attributesToSnippet":              true,
 	"disableExactOnAttributes":         true,
 	"disableTypoToleranceOnAttributes": true,
-	"facets":                           true,
+}
+
+type indexAttrs struct {
+	all        []string
+	facets     []string
+	filterable []string
 }
 
 // SuggestDeps supplies live API clients for CompositionSuggester. Nil clients disable dependent suggestions.
@@ -42,11 +47,13 @@ func CompositionSuggester(deps SuggestDeps) interactive.SuggestFunc {
 		case jsonName == "sortBy":
 			return sortLabels()
 		case jsonName == "filters":
-			return filterTemplates(attributes, scopeIndex(scope))
+			return filterTemplates(attributes(scopeIndex(scope)).filterable)
+		case jsonName == "facets":
+			return attributes(scopeIndex(scope)).facets
 		case indexFields[jsonName]:
 			return indices()
 		case attributeFields[jsonName]:
-			return attributes(scopeIndex(scope))
+			return attributes(scopeIndex(scope)).all
 		}
 		return nil
 	}
@@ -59,13 +66,12 @@ func scopeIndex(scope map[string]string) string {
 	return scope["indexName"]
 }
 
-func filterTemplates(attributes func(string) []string, index string) []string {
-	if index == "" {
+func filterTemplates(facets []string) []string {
+	if len(facets) == 0 {
 		return nil
 	}
-	attrs := attributes(index)
-	out := make([]string, len(attrs))
-	for i, a := range attrs {
+	out := make([]string, len(facets))
+	for i, a := range facets {
 		out[i] = a + ":"
 	}
 	return out
@@ -93,15 +99,15 @@ func onceIndices(searchClient func() (*search.APIClient, error)) func() []string
 	return func() []string { names, _ := load(); return names }
 }
 
-func indexAttributes(searchClient func() (*search.APIClient, error)) func(string) []string {
+func indexAttributes(searchClient func() (*search.APIClient, error)) func(string) indexAttrs {
 	if searchClient == nil {
-		return func(string) []string { return nil }
+		return func(string) indexAttrs { return indexAttrs{} }
 	}
 	var mu sync.Mutex
-	cache := map[string][]string{}
-	return func(index string) []string {
+	cache := map[string]indexAttrs{}
+	return func(index string) indexAttrs {
 		if index == "" {
-			return nil
+			return indexAttrs{}
 		}
 		mu.Lock()
 		defer mu.Unlock()
@@ -136,35 +142,50 @@ func onceSortLabels(compositionClient func() (*composition.APIClient, error), co
 	return func() []string { labels, _ := load(); return labels }
 }
 
-func fetchAttributes(searchClient func() (*search.APIClient, error), index string) []string {
+func fetchAttributes(searchClient func() (*search.APIClient, error), index string) indexAttrs {
 	client, err := searchClient()
 	if err != nil {
-		return nil
+		return indexAttrs{}
 	}
 	settings, err := client.GetSettings(client.NewApiGetSettingsRequest(index))
 	if err != nil {
-		return nil
+		return indexAttrs{}
 	}
+	filterable := parseAttributeList(settings.AttributesForFaceting)
+	var facetEntries []string
+	for _, entry := range settings.AttributesForFaceting {
+		if !strings.Contains(entry, "filterOnly(") {
+			facetEntries = append(facetEntries, entry)
+		}
+	}
+	facets := parseAttributeList(facetEntries)
+	all := parseAttributeList(append(append([]string(nil), settings.SearchableAttributes...), settings.AttributesForFaceting...))
+	return indexAttrs{all: all, facets: facets, filterable: filterable}
+}
+
+// parseAttributeList unwraps nested Algolia modifiers and splits comma-grouped attributes.
+func parseAttributeList(raw []string) []string {
 	seen := map[string]bool{}
-	var attrs []string
-	for _, list := range [][]string{settings.SearchableAttributes, settings.AttributesForFaceting} {
-		for _, a := range list {
-			name := bareAttribute(a)
+	var out []string
+	for _, entry := range raw {
+		for _, part := range strings.Split(unwrapModifiers(entry), ",") {
+			name := unwrapModifiers(part)
 			if name != "" && !seen[name] {
 				seen[name] = true
-				attrs = append(attrs, name)
+				out = append(out, name)
 			}
 		}
 	}
-	return attrs
+	return out
 }
 
-// bareAttribute strips Algolia attribute modifiers such as unordered(name) or filterOnly(brand).
-func bareAttribute(a string) string {
-	if open := strings.IndexByte(a, '('); open != -1 {
-		if close := strings.IndexByte(a[open:], ')'); close != -1 {
-			return strings.TrimSpace(a[open+1 : open+close])
+func unwrapModifiers(s string) string {
+	s = strings.TrimSpace(s)
+	for {
+		open := strings.IndexByte(s, '(')
+		if open == -1 || !strings.HasSuffix(s, ")") {
+			return s
 		}
+		s = strings.TrimSpace(s[open+1 : len(s)-1])
 	}
-	return strings.TrimSpace(a)
 }
