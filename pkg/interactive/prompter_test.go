@@ -50,3 +50,28 @@ func TestSurveyPrompter_UsesPromptVars(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []int{1}, multi)
 }
+
+func TestSurveyPrompter_HelpAndSelectDefault(t *testing.T) {
+	io, _, out, _ := iostreams.Test()
+	orig := prompt.SurveyAskOne
+	t.Cleanup(func() { prompt.SurveyAskOne = orig })
+
+	var last survey.Prompt
+	prompt.SurveyAskOne = func(sp survey.Prompt, _ interface{}, _ ...survey.AskOpt) error {
+		last = sp
+		return nil
+	}
+
+	p := NewSurveyPrompter(io)
+	_, _ = p.Input("x", nil, WithHelp("input help"))
+	_, _ = p.Confirm("x", WithHelp("confirm help"))
+	_, _ = p.Select("x", []string{"a", "b"}, WithHelp("select help"), WithDefault("b"))
+	assert.Equal(t, "b", last.(*survey.Select).Default)
+	_, _ = p.Select("x", []string{"a", "b"}, WithDefault("z"))
+	assert.Nil(t, last.(*survey.Select).Default)
+	_, _ = p.MultiSelect("x", []string{"a"}, WithHelp("multi help"))
+
+	for _, want := range []string{"input help", "confirm help", "select help", "multi help"} {
+		assert.Contains(t, out.String(), want)
+	}
+}
