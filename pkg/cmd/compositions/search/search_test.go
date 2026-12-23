@@ -81,6 +81,39 @@ func TestSearchComposition_Interactive(t *testing.T) {
 	r.Verify(t)
 }
 
+func TestSearchComposition_DefaultsToInteractiveOnTTY(t *testing.T) {
+	r := &httpmock.Registry{}
+	r.Register(
+		httpmock.REST("GET", "1/compositions"),
+		httpmock.StringResponse(`{"items":[{"objectID":"my-comp"}],"nbPages":1}`),
+	)
+	r.Register(
+		httpmock.REST("POST", "1/compositions/my-comp/run"),
+		httpmock.StringResponse(`{"hits":[],"nbHits":0}`),
+	)
+
+	f, out := test.NewFactory(true, r, nil, "")
+	f.Prompter = &interactive.ScriptedPrompter{
+		Selects: map[string]string{"Composition": "my-comp"},
+	}
+
+	cmd := compsearch.NewSearchCmd(f)
+	_, err := test.Execute(cmd, "", out)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"hits":[],"nbHits":0,"results":null}`, strings.TrimSpace(out.String()))
+	r.Verify(t)
+}
+
+func TestSearchComposition_ExplicitInteractiveFalseOnTTY(t *testing.T) {
+	r := &httpmock.Registry{}
+	f, out := test.NewFactory(true, r, nil, "")
+	cmd := compsearch.NewSearchCmd(f)
+	_, err := test.Execute(cmd, "my-comp --interactive=false", out)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "a <query> argument is required")
+	assert.Empty(t, r.Requests)
+}
+
 func TestSearchComposition_InteractiveNoTTY(t *testing.T) {
 	r := &httpmock.Registry{}
 	f, out := test.NewFactory(false, r, nil, "")

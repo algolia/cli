@@ -99,7 +99,7 @@ func TestUpsertRule_MissingArgs(t *testing.T) {
 	cmd := upsert.NewUpsertCmd(f)
 	_, err := test.Execute(cmd, "--file -", out)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "requires a <composition-id> and a <rule-id> argument")
+	assert.Contains(t, err.Error(), "a <composition-id> argument is required")
 }
 
 func TestUpsertRule_Interactive(t *testing.T) {

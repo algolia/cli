@@ -6,6 +6,7 @@ import (
 
 	"github.com/MakeNowJust/heredoc"
 	algoliaComposition "github.com/algolia/algoliasearch-client-go/v4/algolia/composition"
+	"github.com/algolia/algoliasearch-client-go/v4/algolia/search"
 	"github.com/spf13/cobra"
 
 	compinternal "github.com/algolia/cli/pkg/cmd/compositions/internal"
@@ -13,7 +14,6 @@ import (
 	"github.com/algolia/cli/pkg/config"
 	"github.com/algolia/cli/pkg/interactive"
 	"github.com/algolia/cli/pkg/iostreams"
-	"github.com/algolia/cli/pkg/validators"
 )
 
 // UpsertOptions holds dependencies and flags for the rules upsert command.
@@ -21,6 +21,7 @@ type UpsertOptions struct {
 	Config            config.IConfig
 	IO                *iostreams.IOStreams
 	CompositionClient func() (*algoliaComposition.APIClient, error)
+	SearchClient      func() (*search.APIClient, error)
 	Prompter          interactive.Prompter
 	CompositionID     string
 	ObjectID          string
@@ -29,20 +30,34 @@ type UpsertOptions struct {
 	PrintFlags        *cmdutil.PrintFlags
 }
 
-// NewUpsertCmd returns the `compositions rules upsert` command.
-func NewUpsertCmd(f *cmdutil.Factory) *cobra.Command {
-	opts := &UpsertOptions{
+func newOptions(f *cmdutil.Factory) *UpsertOptions {
+	return &UpsertOptions{
 		IO:                f.IOStreams,
 		Config:            f.Config,
 		CompositionClient: f.CompositionClient,
+		SearchClient:      f.SearchClient,
 		Prompter:          f.Prompter,
 		PrintFlags:        cmdutil.NewPrintFlags().WithDefaultOutput("json"),
 	}
+}
+
+func addBodyFlags(cmd *cobra.Command, opts *UpsertOptions) {
+	cmd.Flags().StringVarP(&opts.File, "file", "f", "", "JSON file path (use - for stdin)")
+	cmd.Flags().BoolVarP(&opts.Interactive, "interactive", "i", false, "Build the rule interactively")
+	opts.PrintFlags.AddFlags(cmd)
+}
+
+// NewUpsertCmd returns the `compositions rules upsert` command. When ids are
+// omitted on a terminal, it selects the composition and prompts for the rule id
+// with existing rule ids suggested on Tab.
+func NewUpsertCmd(f *cmdutil.Factory) *cobra.Command {
+	opts := newOptions(f)
 
 	cmd := &cobra.Command{
-		Use:   "upsert <composition-id> <rule-id>",
-		Short: "Create or update a composition rule",
-		Args:  validators.ExactArgsWithMsg(2, "compositions rules upsert requires a <composition-id> and a <rule-id> argument."),
+		Use:               "upsert [composition-id] [rule-id]",
+		Short:             "Create or update a composition rule",
+		Args:              cobra.MaximumNArgs(2),
+		ValidArgsFunction: cmdutil.CompositionAndRuleIDs(opts.CompositionClient),
 		Annotations: map[string]string{
 			"acls": "editSettings",
 		},
@@ -50,31 +65,26 @@ func NewUpsertCmd(f *cmdutil.Factory) *cobra.Command {
 			# Upsert a rule from a JSON file
 			$ algolia compositions rules upsert my-comp rule-1 --file rule.json
 
-			# Upsert from stdin
-			$ cat rule.json | algolia compositions rules upsert my-comp rule-1 --file -
-
-			# Build a rule interactively
-			$ algolia compositions rules upsert my-comp rule-1 --interactive
+			# Build a rule interactively (prompts for ids when omitted)
+			$ algolia compositions rules upsert --interactive
 		`),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			opts.CompositionID = args[0]
-			opts.ObjectID = args[1]
-
-			if opts.Interactive == (opts.File != "") {
-				return cmdutil.FlagErrorf("exactly one of `--file` or `--interactive` is required")
+			interactive, err := compinternal.ResolveBodyMode(cmd, opts.File, opts.Interactive, opts.IO.CanPrompt())
+			if err != nil {
+				return err
 			}
-			if opts.Interactive && !opts.IO.CanPrompt() {
-				return cmdutil.FlagErrorf("`--interactive` requires a terminal; use `--file` instead")
+			opts.Interactive = interactive
+			compositionID, ruleID, err := compinternal.ResolveOrPromptCompositionAndRuleID(args, opts.IO.CanPrompt(), opts.Prompter, opts.CompositionClient)
+			if err != nil {
+				return err
 			}
-
+			opts.CompositionID = compositionID
+			opts.ObjectID = ruleID
 			return runUpsertCmd(opts)
 		},
 	}
 
-	cmd.Flags().StringVarP(&opts.File, "file", "f", "", "JSON file path (use - for stdin)")
-	cmd.Flags().BoolVarP(&opts.Interactive, "interactive", "i", false, "Build the rule interactively")
-
-	opts.PrintFlags.AddFlags(cmd)
+	addBodyFlags(cmd, opts)
 	return cmd
 }
 
@@ -85,7 +95,11 @@ func buildRule(opts *UpsertOptions) (algoliaComposition.CompositionRule, error) 
 
 	if opts.Interactive {
 		rule.ObjectID = opts.ObjectID
-		if err := (&interactive.Builder{Prompter: opts.Prompter}).Build(&rule); err != nil {
+		builder := &interactive.Builder{
+			Prompter: opts.Prompter,
+			Suggest:  compinternal.CompositionSuggester(compinternal.SuggestDeps{Search: opts.SearchClient, Composition: opts.CompositionClient, CompositionID: opts.CompositionID}),
+		}
+		if err := builder.Build(&rule); err != nil {
 			return rule, fmt.Errorf("building rule: %w", err)
 		}
 		return rule, nil

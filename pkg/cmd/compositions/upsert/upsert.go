@@ -6,6 +6,7 @@ import (
 
 	"github.com/MakeNowJust/heredoc"
 	algoliaComposition "github.com/algolia/algoliasearch-client-go/v4/algolia/composition"
+	"github.com/algolia/algoliasearch-client-go/v4/algolia/search"
 	"github.com/spf13/cobra"
 
 	compinternal "github.com/algolia/cli/pkg/cmd/compositions/internal"
@@ -13,7 +14,6 @@ import (
 	"github.com/algolia/cli/pkg/config"
 	"github.com/algolia/cli/pkg/interactive"
 	"github.com/algolia/cli/pkg/iostreams"
-	"github.com/algolia/cli/pkg/validators"
 )
 
 // UpsertOptions holds dependencies and flags for the upsert command.
@@ -21,6 +21,7 @@ type UpsertOptions struct {
 	Config            config.IConfig
 	IO                *iostreams.IOStreams
 	CompositionClient func() (*algoliaComposition.APIClient, error)
+	SearchClient      func() (*search.APIClient, error)
 	Prompter          interactive.Prompter
 	CompositionID     string
 	File              string
@@ -28,20 +29,33 @@ type UpsertOptions struct {
 	PrintFlags        *cmdutil.PrintFlags
 }
 
-// NewUpsertCmd returns the `compositions upsert` command.
-func NewUpsertCmd(f *cmdutil.Factory) *cobra.Command {
-	opts := &UpsertOptions{
+func newOptions(f *cmdutil.Factory) *UpsertOptions {
+	return &UpsertOptions{
 		IO:                f.IOStreams,
 		Config:            f.Config,
 		CompositionClient: f.CompositionClient,
+		SearchClient:      f.SearchClient,
 		Prompter:          f.Prompter,
 		PrintFlags:        cmdutil.NewPrintFlags().WithDefaultOutput("json"),
 	}
+}
+
+func addBodyFlags(cmd *cobra.Command, opts *UpsertOptions) {
+	cmd.Flags().StringVarP(&opts.File, "file", "f", "", "JSON file path (use - for stdin)")
+	cmd.Flags().BoolVarP(&opts.Interactive, "interactive", "i", false, "Build the composition interactively")
+	opts.PrintFlags.AddFlags(cmd)
+}
+
+// NewUpsertCmd returns the `compositions upsert` command. When the id is
+// omitted on a terminal, it prompts for one with existing ids suggested on Tab.
+func NewUpsertCmd(f *cmdutil.Factory) *cobra.Command {
+	opts := newOptions(f)
 
 	cmd := &cobra.Command{
-		Use:   "upsert <composition-id>",
-		Short: "Create or update a composition",
-		Args:  validators.ExactArgsWithMsg(1, "compositions upsert requires a <composition-id> argument."),
+		Use:               "upsert [composition-id]",
+		Short:             "Create or update a composition",
+		Args:              cobra.MaximumNArgs(1),
+		ValidArgsFunction: cmdutil.CompositionIDs(opts.CompositionClient),
 		Annotations: map[string]string{
 			"acls": "editSettings",
 		},
@@ -49,30 +63,25 @@ func NewUpsertCmd(f *cmdutil.Factory) *cobra.Command {
 			# Upsert a composition from a JSON file
 			$ algolia compositions upsert my-comp --file body.json
 
-			# Upsert from stdin
-			$ cat body.json | algolia compositions upsert my-comp --file -
-
-			# Build a composition interactively
-			$ algolia compositions upsert my-comp --interactive
+			# Build a composition interactively (prompts for id when omitted)
+			$ algolia compositions upsert --interactive
 		`),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			opts.CompositionID = args[0]
-
-			if opts.Interactive == (opts.File != "") {
-				return cmdutil.FlagErrorf("exactly one of `--file` or `--interactive` is required")
+			interactive, err := compinternal.ResolveBodyMode(cmd, opts.File, opts.Interactive, opts.IO.CanPrompt())
+			if err != nil {
+				return err
 			}
-			if opts.Interactive && !opts.IO.CanPrompt() {
-				return cmdutil.FlagErrorf("`--interactive` requires a terminal; use `--file` instead")
+			opts.Interactive = interactive
+			id, err := compinternal.ResolveOrPromptCompositionID(args, opts.IO.CanPrompt(), opts.Prompter, opts.CompositionClient)
+			if err != nil {
+				return err
 			}
-
+			opts.CompositionID = id
 			return runUpsertCmd(opts)
 		},
 	}
 
-	cmd.Flags().StringVarP(&opts.File, "file", "f", "", "JSON file path (use - for stdin)")
-	cmd.Flags().BoolVarP(&opts.Interactive, "interactive", "i", false, "Build the composition interactively")
-
-	opts.PrintFlags.AddFlags(cmd)
+	addBodyFlags(cmd, opts)
 	return cmd
 }
 
@@ -83,7 +92,10 @@ func buildComposition(opts *UpsertOptions) (algoliaComposition.Composition, erro
 
 	if opts.Interactive {
 		comp.ObjectID = opts.CompositionID
-		builder := &interactive.Builder{Prompter: opts.Prompter}
+		builder := &interactive.Builder{
+			Prompter: opts.Prompter,
+			Suggest:  compinternal.CompositionSuggester(compinternal.SuggestDeps{Search: opts.SearchClient, Composition: opts.CompositionClient, CompositionID: opts.CompositionID}),
+		}
 		if err := builder.Build(&comp); err != nil {
 			return comp, fmt.Errorf("building composition: %w", err)
 		}
