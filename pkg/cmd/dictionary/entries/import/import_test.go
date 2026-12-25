@@ -2,6 +2,8 @@ package importentries
 
 import (
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -70,6 +72,18 @@ func Test_runImportCmd(t *testing.T) {
 			wantErr: "X Found 2 errors (out of 2 entries) while parsing the file:\n  line 1: word is missing\n  line 2: objectID is missing\n",
 		},
 		{
+			name:    "stopwords entry without language",
+			cli:     "stopwords -F -",
+			stdin:   `{"word":"test","objectID":"test"}`,
+			wantErr: "X Found 1 error (out of 1 entries) while parsing the file:\n  line 1: language is missing\n",
+		},
+		{
+			name:    "compounds entry without language",
+			cli:     "compounds -F -",
+			stdin:   `{"word":"kopfschmerz","decomposition":["kopf","schmerz"],"objectID":"test"}`,
+			wantErr: "X Found 1 error (out of 1 entries) while parsing the file:\n  line 1: language is missing\n",
+		},
+		{
 			name:    "missing file flag",
 			cli:     "stopwords",
 			wantErr: "required flag(s) \"file\" not set",
@@ -101,6 +115,65 @@ func Test_runImportCmd(t *testing.T) {
 			}
 
 			assert.Contains(t, out.String(), tt.wantOut)
+		})
+	}
+}
+
+func Test_runImportCmd_requestBody(t *testing.T) {
+	tests := []struct {
+		name       string
+		dictionary string
+		entry      string
+	}{
+		{
+			name:       "stopwords with state",
+			dictionary: "stopwords",
+			entry:      `{"objectID":"1","language":"en","word":"down","state":"disabled"}`,
+		},
+		{
+			name:       "plurals with state",
+			dictionary: "plurals",
+			entry:      `{"objectID":"1","language":"fr","words":["cheval","chevaux"],"state":"disabled"}`,
+		},
+		{
+			name:       "compounds with state",
+			dictionary: "compounds",
+			entry:      `{"objectID":"1","language":"de","word":"kopfschmerz","decomposition":["kopf","schmerz"],"state":"disabled"}`,
+		},
+		{
+			name:       "without state",
+			dictionary: "stopwords",
+			entry:      `{"objectID":"1","language":"en","word":"down"}`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var body []byte
+			r := httpmock.Registry{}
+			r.Register(
+				httpmock.REST("POST", fmt.Sprintf("1/dictionaries/%s/batch", tt.dictionary)),
+				func(req *http.Request) (*http.Response, error) {
+					var err error
+					body, err = io.ReadAll(req.Body)
+					if err != nil {
+						return nil, err
+					}
+					return httpmock.JSONResponse(search.UpdatedAtResponse{})(req)
+				},
+			)
+			defer r.Verify(t)
+
+			f, out := test.NewFactory(false, &r, nil, tt.entry)
+			cmd := NewImportCmd(f, nil)
+			_, err := test.Execute(cmd, tt.dictionary+" -F -", out)
+			require.NoError(t, err)
+
+			assert.JSONEq(
+				t,
+				fmt.Sprintf(`{"requests":[{"action":"addEntry","body":%s}]}`, tt.entry),
+				string(body),
+			)
 		})
 	}
 }
