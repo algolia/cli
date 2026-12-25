@@ -282,15 +282,20 @@ func createDictionaryEntry(
 		return search.NewDictionaryEntry(
 			entry.ObjectID,
 			search.WithDictionaryEntryLanguage(*entry.Language),
+			withState(entry.State),
 			search.WithDictionaryEntryWords(entry.Words),
 		), nil
 	case search.DICTIONARY_TYPE_COMPOUNDS:
 		if entry.Word == nil {
 			return nil, fmt.Errorf("word is missing")
 		}
+		if entry.Language == nil {
+			return nil, fmt.Errorf("language is missing")
+		}
 		return search.NewDictionaryEntry(
 			entry.ObjectID,
 			search.WithDictionaryEntryLanguage(*entry.Language),
+			withState(entry.State),
 			search.WithDictionaryEntryWord(*entry.Word),
 			search.WithDictionaryEntryDecomposition(entry.Decomposition),
 		), nil
@@ -298,12 +303,23 @@ func createDictionaryEntry(
 		if entry.Word == nil {
 			return nil, fmt.Errorf("word is missing")
 		}
+		if entry.Language == nil {
+			return nil, fmt.Errorf("language is missing")
+		}
 		return search.NewDictionaryEntry(
 			entry.ObjectID,
 			search.WithDictionaryEntryLanguage(*entry.Language),
+			withState(entry.State),
 			search.WithDictionaryEntryWord(*entry.Word),
 		), nil
 	}
 
 	return nil, fmt.Errorf("wrong dictionary name")
+}
+
+// withState keeps the state of the imported entry. The API enables entries sent without a state.
+func withState(state *search.DictionaryEntryState) search.DictionaryEntryOption {
+	return func(entry *search.DictionaryEntry) {
+		entry.State = state
+	}
 }
