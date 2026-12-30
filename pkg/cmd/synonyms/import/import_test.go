@@ -1,6 +1,8 @@
 package importsynonyms
 
 import (
+	"bufio"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -446,4 +448,63 @@ func TestValidateSynonym(t *testing.T) {
 			}
 		})
 	}
+}
+
+type errReader struct {
+	data []byte
+	read bool
+	err  error
+}
+
+func (r *errReader) Read(p []byte) (int, error) {
+	if !r.read {
+		r.read = true
+		n := copy(p, r.data)
+		return n, nil
+	}
+	return 0, r.err
+}
+
+func Test_runImportCmd_ScannerError(t *testing.T) {
+	r := httpmock.Registry{}
+	defer r.Verify(t)
+
+	f, _ := test.NewFactory(true, &r, nil, "")
+	scanErr := errors.New("simulated read error")
+	opts := &ImportOptions{
+		Config:       f.Config,
+		IO:           f.IOStreams,
+		SearchClient: f.SearchClient,
+		Index:        "foo",
+		Scanner: bufio.NewScanner(&errReader{
+			data: []byte("{\"objectID\":\"test\",\"type\":\"synonym\",\"synonyms\":[\"test\"]}\n"),
+			err:  scanErr,
+		}),
+		PrintFlags: cmdutil.NewPrintFlags(),
+	}
+
+	err := runImportCmd(opts)
+	assert.ErrorIs(t, err, scanErr)
+}
+
+func Test_runImportCmd_ScannerErrorWithReplaceExisting(t *testing.T) {
+	r := httpmock.Registry{}
+	defer r.Verify(t)
+
+	f, _ := test.NewFactory(true, &r, nil, "")
+	scanErr := errors.New("simulated read error")
+	opts := &ImportOptions{
+		Config:                  f.Config,
+		IO:                      f.IOStreams,
+		SearchClient:            f.SearchClient,
+		Index:                   "foo",
+		ReplaceExistingSynonyms: true,
+		Scanner: bufio.NewScanner(&errReader{
+			err: scanErr,
+		}),
+		PrintFlags: cmdutil.NewPrintFlags(),
+	}
+
+	err := runImportCmd(opts)
+	assert.ErrorIs(t, err, scanErr)
 }

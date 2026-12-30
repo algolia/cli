@@ -1,6 +1,8 @@
 package importrules
 
 import (
+	"bufio"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -254,4 +256,63 @@ func Test_runImportCmd_dryRunJSON(t *testing.T) {
 	assert.Contains(t, out.String(), `"action":"import_rules"`)
 	assert.Contains(t, out.String(), `"ruleCount":1`)
 	assert.Contains(t, out.String(), `"dryRun":true`)
+}
+
+type errReader struct {
+	data []byte
+	read bool
+	err  error
+}
+
+func (r *errReader) Read(p []byte) (int, error) {
+	if !r.read {
+		r.read = true
+		n := copy(p, r.data)
+		return n, nil
+	}
+	return 0, r.err
+}
+
+func Test_runImportCmd_ScannerError(t *testing.T) {
+	r := httpmock.Registry{}
+	defer r.Verify(t)
+
+	f, _ := test.NewFactory(true, &r, nil, "")
+	scanErr := errors.New("simulated read error")
+	opts := &ImportOptions{
+		Config:       f.Config,
+		IO:           f.IOStreams,
+		SearchClient: f.SearchClient,
+		Index:        "foo",
+		Scanner: bufio.NewScanner(&errReader{
+			data: []byte("{\"objectID\":\"test\"}\n"),
+			err:  scanErr,
+		}),
+		PrintFlags: cmdutil.NewPrintFlags(),
+	}
+
+	err := runImportCmd(opts)
+	assert.ErrorIs(t, err, scanErr)
+}
+
+func Test_runImportCmd_ScannerErrorWithClearExisting(t *testing.T) {
+	r := httpmock.Registry{}
+	defer r.Verify(t)
+
+	f, _ := test.NewFactory(true, &r, nil, "")
+	scanErr := errors.New("simulated read error")
+	opts := &ImportOptions{
+		Config:             f.Config,
+		IO:                 f.IOStreams,
+		SearchClient:       f.SearchClient,
+		Index:              "foo",
+		ClearExistingRules: true,
+		Scanner: bufio.NewScanner(&errReader{
+			err: scanErr,
+		}),
+		PrintFlags: cmdutil.NewPrintFlags(),
+	}
+
+	err := runImportCmd(opts)
+	assert.ErrorIs(t, err, scanErr)
 }

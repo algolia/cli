@@ -1,6 +1,8 @@
 package importrecords
 
 import (
+	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/algolia/cli/pkg/cmdutil"
 	"github.com/algolia/cli/pkg/httpmock"
 	"github.com/algolia/cli/test"
 )
@@ -95,4 +98,42 @@ func Test_runImportCmd(t *testing.T) {
 			assert.Contains(t, out.String(), tt.wantOut)
 		})
 	}
+}
+
+type errReader struct {
+	data []byte
+	read bool
+	err  error
+}
+
+func (r *errReader) Read(p []byte) (int, error) {
+	if !r.read {
+		r.read = true
+		n := copy(p, r.data)
+		return n, nil
+	}
+	return 0, r.err
+}
+
+func Test_runImportCmd_ScannerError(t *testing.T) {
+	r := httpmock.Registry{}
+	defer r.Verify(t)
+
+	f, _ := test.NewFactory(true, &r, nil, "")
+	scanErr := errors.New("simulated read error")
+	opts := &ImportOptions{
+		Config:       f.Config,
+		IO:           f.IOStreams,
+		SearchClient: f.SearchClient,
+		Index:        "foo",
+		Scanner: bufio.NewScanner(&errReader{
+			data: []byte("{\"objectID\":\"foo\"}\n"),
+			err:  scanErr,
+		}),
+		BatchSize:  1000,
+		PrintFlags: cmdutil.NewPrintFlags(),
+	}
+
+	err := runImportCmd(opts)
+	assert.ErrorIs(t, err, scanErr)
 }
