@@ -126,6 +126,11 @@ func runImportCmd(opts *ImportOptions) error {
 		count++
 	}
 
+	if err := opts.Scanner.Err(); err != nil {
+		opts.IO.StopProgressIndicator()
+		return err
+	}
+
 	responses, err := client.SaveObjects(opts.Index, records, search.WithBatchSize(opts.BatchSize))
 	if err != nil {
 		return err
@@ -147,10 +152,6 @@ func runImportCmd(opts *ImportOptions) error {
 	)
 
 	opts.IO.StopProgressIndicator()
-
-	if err := opts.Scanner.Err(); err != nil {
-		return err
-	}
 
 	if opts.PrintFlags.OutputFlagSpecified() && opts.PrintFlags.OutputFormat != nil {
 		p, err := opts.PrintFlags.ToPrinter()

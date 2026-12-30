@@ -172,6 +172,11 @@ func runImportCmd(opts *ImportOptions) error {
 		}
 	}
 
+	if err := opts.Scanner.Err(); err != nil {
+		opts.IO.StopProgressIndicator()
+		return err
+	}
+
 	if count > 0 {
 		totalCount += count
 		if opts.DryRun {
@@ -233,10 +238,6 @@ func runImportCmd(opts *ImportOptions) error {
 
 finish:
 	opts.IO.StopProgressIndicator()
-
-	if err := opts.Scanner.Err(); err != nil {
-		return err
-	}
 
 	summary := map[string]any{
 		"action":                  "import_synonyms",
